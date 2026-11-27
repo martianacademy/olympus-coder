@@ -7,6 +7,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import type { Project, SearchHit, Settings, Thread, ThreadItem, ThreadMeta, UserProfile } from '@shared/types';
 import { DEFAULT_THEME, migrateThemeColors } from '@shared/themes';
 import { parseWorktreeProjectId } from '@shared/worktree';
+import { moveError } from '@shared/threadTree';
 import { chatMediaDir, removeChatMedia } from './acpContent';
 import { defaultSharedRoot, migrateLegacySharedRoot } from './sharedMigration';
 import { seedDefaultConnectors } from '@shared/defaultConnectors';
@@ -521,6 +522,27 @@ export function updateThreadMeta(id: string, patch: Partial<Pick<Thread, 'title'
   const t = findThread(id);
   if (!t) return undefined;
   Object.assign(t, patch);
+  saveThreadNow(t);
+  return threadMeta(t);
+}
+
+/**
+ * The user moved a session in the sidebar: `parentId` makes it a sub-session of that session, `undefined` a main
+ * session. Only inside its own project, never under itself or its own sub-sessions (threadTree.ts `moveError`).
+ * A spawned sub-session moved away from the session that spawned it becomes the user's own chat: it no longer
+ * reports to that session, and is no longer deleted once its report was read.
+ */
+export function setThreadParent(id: string, parentId: string | undefined): ThreadMeta {
+  const t = findThread(id);
+  if (!t) throw new Error('Session not found.');
+  const err = moveError(listThreads(t.projectId), id, parentId);
+  if (err) throw new Error(err);
+  if (parentId) t.parentId = parentId;
+  else delete t.parentId;
+  if (t.spawnedBy && t.spawnedBy !== parentId) {
+    delete t.spawnedBy;
+    delete t.disposable;
+  }
   saveThreadNow(t);
   return threadMeta(t);
 }

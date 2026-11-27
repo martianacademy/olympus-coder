@@ -42,6 +42,7 @@ export interface AppSidebarProps {
   onForkThread: (t: ThreadMeta) => void;
   onRenameThread: (t: ThreadMeta, title: string) => void;
   onDeleteThread: (t: ThreadMeta) => void;
+  onMoveThread: (t: ThreadMeta, parentId: string | null) => void;
   onAddProject: () => void;
   onRemoveProject: (p: Project) => void;
   /** "Import from agent…": the agent's own saved sessions for this project. */
@@ -239,6 +240,7 @@ export const AppSidebar = memo(function AppSidebar(props: AppSidebarProps) {
                   onFork={props.onForkThread}
                   onRename={props.onRenameThread}
                   onDelete={props.onDeleteThread}
+                  onMove={props.onMoveThread}
                   onRemoveProject={props.onRemoveProject}
                   onImport={(p) => {
                     props.onImportProject(p);

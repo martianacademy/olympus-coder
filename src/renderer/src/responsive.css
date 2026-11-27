@@ -203,14 +203,14 @@ html[data-platform='darwin'] .sidebar.is-drawer .titlebar {
   min-width: 0;
 }
 
-.sidebar.is-drawer .project-head > .row-more,
+.sidebar.is-drawer .project-actions,
 .sidebar.is-drawer .thread-row .row-actions {
   flex: none;
 }
 
 /* Keep the "More" button showing while its menu is open, even after the pointer leaves the row. */
 .sidebar.is-drawer .thread-row .row-actions:has(.row-more.on),
-.sidebar.is-drawer .project-head > .row-more.on {
+.sidebar.is-drawer .project-actions:has(.row-more.on) {
   display: inline-flex;
   opacity: 1;
 }

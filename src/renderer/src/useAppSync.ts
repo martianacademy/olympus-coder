@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { AgentStatus, AppState, DeskEvents, Project, SessionView, Thread, ThreadItem, ThreadMeta, UiMode } from '@shared/types';
 import { withItem } from '@shared/itemOrder';
+import { clearableMeta } from '@shared/threadTree';
 import { onEvent, terminalAskedRecently } from './api';
 import { clearDraft } from './drafts';
 import { addTerminal } from './terminalBus';
@@ -190,13 +191,14 @@ export function useAppSync(params: AppSyncParams): { dark: boolean; refreshKey: 
           if (!m.nativeSubagent) {
             setThreads((all) => {
               const list = all[m.projectId] ?? [];
-              // `worktree` is replaced, not merged: a removed worktree is absent from the meta (JSON drops undefined).
-              const next = list.some((x) => x.id === m.id) ? list.map((x) => (x.id === m.id ? { ...x, ...m, worktree: m.worktree } : x)) : [m, ...list];
+              // Fields that can be cleared are replaced, not merged: a cleared one is absent from the meta (JSON drops
+              // undefined). `worktree` when the git worktree is removed; the parent fields when a session is moved.
+              const next = list.some((x) => x.id === m.id) ? list.map((x) => (x.id === m.id ? { ...x, ...m, ...clearableMeta(m) } : x)) : [m, ...list];
               return { ...all, [m.projectId]: next.sort((a, b) => b.updatedAt - a.updatedAt) };
             });
           }
           // `worktree` too: it is cleared when the chat's git worktree is removed (thread:meta always carries the full meta).
-          if (m.id === activeIdRef.current) setActive((t) => (t ? { ...t, title: m.title, agentId: m.agentId, autoApprove: m.autoApprove, worktree: m.worktree } : t));
+          if (m.id === activeIdRef.current) setActive((t) => (t ? { ...t, title: m.title, agentId: m.agentId, autoApprove: m.autoApprove, ...clearableMeta(m) } : t));
           break;
         }
         case 'projects:changed':

@@ -5,6 +5,7 @@ import { PANEL_TITLES, type PanelContext, type PanelTool } from '@shared/panels'
 import type { AgentDef, AgentStatus, AppState, DeskEvents, Project, SessionView, Thread, ThreadItem, ThreadMeta } from '@shared/types';
 import { api, onEvent } from '../api';
 import { parseWorktreeProjectId, workspaceProjectId } from '@shared/worktree';
+import { clearableMeta } from '@shared/threadTree';
 import { applyTheme, onSystemThemeChange } from '../theme';
 import { addTerminal } from '../terminalBus';
 import { Workbench, type WorkbenchHandle } from './Workbench';
@@ -135,7 +136,7 @@ export function PanelApp({ tool, url }: { tool: PanelTool; url?: string }) {
           }
           case 'thread:meta': {
             const m = payload as ThreadMeta;
-            if (m.id === threadId.current) setThread((t) => (t ? { ...t, title: m.title, agentId: m.agentId, autoApprove: m.autoApprove, worktree: m.worktree } : t));
+            if (m.id === threadId.current) setThread((t) => (t ? { ...t, title: m.title, agentId: m.agentId, autoApprove: m.autoApprove, ...clearableMeta(m) } : t));
             break;
           }
           case 'session:state':

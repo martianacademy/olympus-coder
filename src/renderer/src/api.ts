@@ -239,6 +239,8 @@ export const api = {
 
   ensureSession: (threadId: string) => call<boolean>('chat.ensure', threadId),
   tasks: (threadId: string) => call<{ parent?: SubTaskView; children: SubTaskView[] }>('tasks.list', threadId),
+  /** Make a session a sub-session of `parentId`, or a main session with `null` (same project only). */
+  setThreadParent: (id: string, parentId: string | null) => call<ThreadMeta>('threads.setParent', id, parentId),
   taskThread: (id: string) => call<Thread | null>('tasks.thread', id),
   send: (threadId: string, text: string, files: AttachmentView[] = []) => call<void>('chat.send', threadId, text, files),
   pickAttachments: () => call<AttachmentView[]>('attach.pick'),

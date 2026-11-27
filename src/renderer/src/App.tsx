@@ -27,6 +27,7 @@ import { setActiveThread } from './threadStatus';
 import { doneOpening, markOpening } from './openingThread';
 import { useAppSync } from './useAppSync';
 import { workspaceProjectId } from '@shared/worktree';
+import { clearableMeta } from '@shared/threadTree';
 import { taskPlace, taskThread } from './taskPlace';
 import { addDraftFiles, getDraft, setDraftText } from './drafts';
 import { cleanError } from './worktreeUi';
@@ -392,6 +393,17 @@ export default function App() {
     if (active?.id === t.id) setActive((a) => (a ? { ...a, title } : a));
   }
 
+  /** Sidebar drag and drop / "Move into…": the session goes under `parentId`, or becomes a main session with `null`. */
+  async function moveThread(t: ThreadMeta, parentId: string | null) {
+    try {
+      const meta = await api.setThreadParent(t.id, parentId);
+      setThreads((all) => ({ ...all, [t.projectId]: (all[t.projectId] ?? []).map((x) => (x.id === meta.id ? { ...x, ...meta, ...clearableMeta(meta) } : x)) }));
+      if (active?.id === t.id) setActive((a) => (a ? { ...a, ...clearableMeta(meta) } : a));
+    } catch (e: any) {
+      alert(e?.message ?? e);
+    }
+  }
+
   async function pinThread(t: ThreadMeta, pinned: boolean) {
     await api.pinThread(t.id, pinned);
     setThreads((all) => ({ ...all, [t.projectId]: (all[t.projectId] ?? []).map((x) => (x.id === t.id ? { ...x, pinned } : x)) }));
@@ -591,6 +603,7 @@ export default function App() {
             onPinThread={(t, p) => void pinThread(t, p)}
             onForkThread={(t) => void forkThread(t.id)}
             onRenameThread={(t, title) => void renameThread(t, title)}
+            onMoveThread={(t, parentId) => void moveThread(t, parentId)}
             onDeleteThread={deleteThread}
             onAddProject={() => void addProject()}
             onImportProject={setImportFor}

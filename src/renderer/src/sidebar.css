@@ -95,20 +95,38 @@ html[data-reduce-motion='on'] .sidebar-vbar-thumb {
   align-items: center;
   gap: 2px;
 }
-.project-head:hover > .project-actions,
-.project-head:focus-within > .project-actions {
+.project-head:is(:hover, :focus-within, .menu-open) > .project-actions {
   display: inline-flex;
 }
-/* Mask fades the label smoothly under the floating icon buttons so glass vibrancy stays clean underneath. */
-.project-head:hover > .project-label,
-.project-head:focus-within > .project-label {
-  --pa-w: 73px;
-  -webkit-mask-image: linear-gradient(to left, transparent var(--pa-w), #000 calc(var(--pa-w) + 18px));
-  mask-image: linear-gradient(to left, transparent var(--pa-w), #000 calc(var(--pa-w) + 18px));
+/* Mask fades the label smoothly under the floating "+" and ⋮ so glass vibrancy stays clean underneath. */
+.project-head:is(:hover, :focus-within, .menu-open) > .project-label {
+  --pa-w: 46px;
+  -webkit-mask-image: linear-gradient(to left, transparent var(--pa-w), #000 calc(var(--pa-w) + 16px));
+  mask-image: linear-gradient(to left, transparent var(--pa-w), #000 calc(var(--pa-w) + 16px));
 }
-.project-head:hover:has(> .project-actions[data-count='4']) > .project-label,
-.project-head:focus-within:has(> .project-actions[data-count='4']) > .project-label {
-  --pa-w: 98px;
+.project-actions .row-more {
+  color: var(--muted);
+}
+.project-actions .row-more:hover,
+.project-actions .row-more.on {
+  color: var(--text);
+}
+/* design.css keeps project buttons at opacity 0 until hover: keep them while the ⋮ menu is open (pointer in the menu). */
+.project-head.menu-open .btn.icon {
+  opacity: 0.8;
+}
+.project-head.menu-open .row-more.on {
+  opacity: 1;
+}
+/* Drawer: only the ⋮, in the row's flow (as before; shown on hover, always on touch), no fade. */
+.sidebar.is-drawer .project-actions {
+  position: static;
+  display: inline-flex;
+  flex: none;
+}
+.sidebar.is-drawer .project-head > .project-label {
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 /* Desktop session rows: float action buttons on hover/focus so titles never jump or squeeze at narrow widths. */
@@ -124,12 +142,13 @@ html[data-reduce-motion='on'] .sidebar-vbar-thumb {
     align-items: center;
     gap: 1px;
   }
-  .sidebar:not(.is-drawer) .thread-row:is(:hover, :focus-within) > .row-actions {
+  .sidebar:not(.is-drawer) .thread-row:is(:hover, :focus-within, .menu-open) > .row-actions {
     display: inline-flex;
   }
-  .sidebar:not(.is-drawer) .thread-row:is(:hover, :focus-within) > .title {
-    -webkit-mask-image: linear-gradient(to left, transparent 68px, #000 86px);
-    mask-image: linear-gradient(to left, transparent 68px, #000 86px);
+  /* Session rows have one ⋮ button (SidebarRowMenu): only the title's last ~20px fade under it. */
+  .sidebar:not(.is-drawer) .thread-row:not(.flat):is(:hover, :focus-within, .menu-open) > .title {
+    -webkit-mask-image: linear-gradient(to left, transparent 20px, #000 34px);
+    mask-image: linear-gradient(to left, transparent 20px, #000 34px);
   }
   .sidebar:not(.is-drawer) .thread-row.flat:is(:hover, :focus-within) > .title {
     -webkit-mask-image: linear-gradient(to left, transparent 48px, #000 64px);
@@ -149,4 +168,61 @@ html[data-reduce-motion='on'] .sidebar-vbar-thumb {
     -webkit-mask-image: none;
     mask-image: none;
   }
+}
+
+/* The ⋮ button stays while its menu is open, even after the pointer leaves the row (every layout). */
+.thread-row.menu-open > .row-actions {
+  display: inline-flex;
+}
+.thread-row .row-more {
+  color: var(--muted);
+}
+.thread-row .row-more:hover,
+.thread-row .row-more.on {
+  color: var(--text);
+}
+
+/* Session drag and drop (Sidebar.tsx): middle of a row = make it a sub-session there; top/bottom edge = a sibling;
+   the project header = a main session. */
+.thread-row.dragging {
+  opacity: 0.45;
+}
+.thread-row[data-session-drop='inside'],
+.project-head[data-session-drop='top'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.thread-row[data-session-drop='before']::before,
+.thread-row[data-session-drop='after']::after {
+  content: '';
+  position: absolute;
+  left: 22px;
+  right: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.thread-row[data-session-drop='before']::before {
+  top: -1px;
+}
+.thread-row[data-session-drop='after']::after {
+  bottom: -1px;
+}
+
+/* "Move into…" list: scrolls when a project has many sessions; rows indent by depth. */
+.sidebar-row-menu-list {
+  max-height: min(320px, 50dvh);
+  overflow-y: auto;
+}
+.sidebar-row-menu .move-indent {
+  display: inline-block;
+  flex: none;
+  margin-right: -9px;
+}
+.sidebar-row-menu-empty {
+  padding: 6px 8px;
+}
+.sidebar-row-menu .sub-back {
+  font-weight: 600;
 }

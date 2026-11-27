@@ -1,13 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { MoreHorizontal } from 'lucide-react';
+import { ChevronLeft, ChevronRight, EllipsisVertical } from 'lucide-react';
 
 export interface RowMenuAction {
   label: string;
   icon: ReactNode;
-  onSelect: () => void;
+  /** Runs the action. Not needed when the item opens `submenu`. */
+  onSelect?: () => void;
   danger?: boolean;
   testId?: string;
+  /** Draw a divider above this item. */
+  separated?: boolean;
+  /** Clicking the item swaps the menu to this list (with a Back item), e.g. "Move into…". */
+  submenu?: { title: string; items: RowMenuAction[]; empty?: string };
 }
 
 const GAP = 4;
@@ -16,15 +21,24 @@ const EDGE = 8;
 const MEASURE: CSSProperties = { top: 0, left: 0 };
 
 /**
- * One "More" button standing in for a sidebar row's action buttons when the sidebar is the narrow slide-over
- * drawer, so project and session names keep the row's width. The menu is portalled to `body` with fixed
- * positioning: the drawer's scroll area would clip it, and it has to sit above the drawer.
+ * One vertical "More" (⋮) button standing in for a sidebar row's action buttons, so a stray click never forks or
+ * deletes, and names keep the row's width. The menu is portalled to `body` with fixed positioning: the sidebar's
+ * scroll area would clip it, and it has to sit above the phone drawer.
  */
-export function SidebarRowMenu(props: { title: string; actions: RowMenuAction[]; testId: string }) {
-  const [open, setOpen] = useState(false);
+export function SidebarRowMenu(props: { title: string; actions: RowMenuAction[]; testId: string; onOpenChange?: (open: boolean) => void }) {
+  const [open, setOpenState] = useState(false);
   const [pos, setPos] = useState<CSSProperties>({});
+  // The submenu shown instead of the main list (index into `actions`), or null.
+  const [sub, setSub] = useState<number | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const onOpenChange = useRef(props.onOpenChange);
+  onOpenChange.current = props.onOpenChange;
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    if (!v) setSub(null);
+    onOpenChange.current?.(v);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -44,7 +58,7 @@ export function SidebarRowMenu(props: { title: string; actions: RowMenuAction[];
     window.addEventListener('pointerdown', close, true);
     window.addEventListener('keydown', esc, true);
     window.addEventListener('resize', dismiss);
-    // The drawer's list scrolling would leave the menu floating away from its row.
+    // The list scrolling would leave the menu floating away from its row (scrolling inside the menu is fine).
     window.addEventListener('scroll', close, true);
     return () => {
       window.removeEventListener('pointerdown', close, true);
@@ -52,10 +66,11 @@ export function SidebarRowMenu(props: { title: string; actions: RowMenuAction[];
       window.removeEventListener('resize', dismiss);
       window.removeEventListener('scroll', close, true);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   // Right-aligned under the button, kept `EDGE` inside both sides of the screen; flipped above the button when the
-  // row is near the bottom. Measured at `MEASURE`, where the menu has its natural width.
+  // row is near the bottom. Measured at `MEASURE`, where the menu has its natural width; again when a submenu opens.
   useLayoutEffect(() => {
     if (!open || !btn.current || !menu.current) return;
     const r = btn.current.getBoundingClientRect();
@@ -64,7 +79,35 @@ export function SidebarRowMenu(props: { title: string; actions: RowMenuAction[];
     const left = Math.max(EDGE, Math.min(r.right - w, window.innerWidth - EDGE - w));
     const below = r.bottom + GAP + h <= window.innerHeight - EDGE;
     setPos(below ? { top: r.bottom + GAP, left } : { top: Math.max(EDGE, r.top - GAP - h), left });
-  }, [open]);
+  }, [open, sub]);
+
+  const shown = sub !== null ? props.actions[sub]?.submenu : undefined;
+  const item = (a: RowMenuAction, i: number) => (
+    <Fragment key={`${i}:${a.label}`}>
+      {a.separated && <div className="menu-sep" role="separator" />}
+      <button
+        type="button"
+        role="menuitem"
+        className={`menu-item ${a.danger ? 'danger' : ''}`}
+        data-testid={a.testId}
+        aria-haspopup={a.submenu ? 'menu' : undefined}
+        onClick={() => {
+          if (a.submenu) {
+            // Re-measured at the top left: the list can be wider than the main menu.
+            setPos(MEASURE);
+            setSub(i);
+            return;
+          }
+          setOpen(false);
+          a.onSelect?.();
+        }}
+      >
+        {a.icon}
+        <span className="ellipsis grow">{a.label}</span>
+        {a.submenu && <ChevronRight size={13} className="muted" />}
+      </button>
+    </Fragment>
+  );
 
   return (
     <>
@@ -81,28 +124,43 @@ export function SidebarRowMenu(props: { title: string; actions: RowMenuAction[];
           if (!open) setPos(MEASURE);
           setOpen(!open);
         }}
+        onDoubleClick={(e) => e.stopPropagation()}
       >
-        <MoreHorizontal size={15} />
+        <EllipsisVertical size={15} />
       </button>
       {open &&
         createPortal(
-          <div ref={menu} className="menu sidebar-row-menu" role="menu" style={pos} data-testid="sidebar-row-menu" onClick={(e) => e.stopPropagation()}>
-            {props.actions.map((a) => (
-              <button
-                key={a.label}
-                type="button"
-                role="menuitem"
-                className={`menu-item ${a.danger ? 'danger' : ''}`}
-                data-testid={a.testId}
-                onClick={() => {
-                  setOpen(false);
-                  a.onSelect();
-                }}
-              >
-                {a.icon}
-                <span className="ellipsis">{a.label}</span>
-              </button>
-            ))}
+          <div
+            ref={menu}
+            className={`menu sidebar-row-menu ${shown ? 'is-sub' : ''}`}
+            role="menu"
+            style={pos}
+            data-testid="sidebar-row-menu"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {shown ? (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="menu-item sub-back"
+                  data-testid="sidebar-row-menu-back"
+                  onClick={() => {
+                    setPos(MEASURE);
+                    setSub(null);
+                  }}
+                >
+                  <ChevronLeft size={14} />
+                  <span className="ellipsis grow">{shown.title}</span>
+                </button>
+                <div className="menu-sep" role="separator" />
+                <div className="sidebar-row-menu-list">
+                  {shown.items.length ? shown.items.map(item) : <div className="sidebar-row-menu-empty muted small">{shown.empty ?? 'Nothing here.'}</div>}
+                </div>
+              </>
+            ) : (
+              props.actions.map(item)
+            )}
           </div>,
           document.body,
         )}

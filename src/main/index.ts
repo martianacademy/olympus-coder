@@ -489,6 +489,12 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
     store.updateSettings({ lastThreadId: t.id, lastProjectId: projectId });
     return t;
   },
+  /** Sidebar drag and drop: make a session a sub-session of another one (`parentId`), or a main session (`null`). */
+  'threads.setParent': (id: string, parentId: string | null) => {
+    const meta = store.setThreadParent(id, parentId ?? undefined);
+    emit('thread:meta', meta);
+    return meta;
+  },
   /** Git worktree chats (src/main/worktreeChats.ts): live status, merge / squash into the base branch, remove. */
   'worktree.status': (threadId: string) => chatWorktreeStatus(threadId),
   'worktree.merge': async (threadId: string, mode: 'merge' | 'squash', message?: string) => {
