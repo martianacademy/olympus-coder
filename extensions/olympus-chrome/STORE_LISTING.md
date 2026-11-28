@@ -21,7 +21,7 @@ What your agent can do:
 • Click, type, press keys and shortcuts, choose options, scroll, go back or forward, reload
 
 You stay in control:
-• Agent tabs are grouped as "Olympus Coder"
+• Agent tabs are grouped as "Olympus Coder", and the agent works in the background while you use other tabs
 • An orange border, a moving cursor and a status pill show every step
 • Stop on the page, or Alt+Shift+S, halts the agent at once
 • The toolbar dot shows the state: green while an agent works, yellow when connected, red when the app isn't running

@@ -41,8 +41,15 @@ const SPECIAL_KEYS = {
   ' ': { key: ' ', code: 'Space', keyCode: 32, text: ' ' },
 };
 
-function sendCommand(tabId, method, params = {}) {
-  return chrome.debugger.sendCommand({ tabId }, method, params);
+const COMMAND_TIMEOUT_MS = 6000;
+
+/** A frozen page never answers; give up with a clear reason instead of hanging until the app's own timeout. */
+function sendCommand(tabId, method, params = {}, timeoutMs = COMMAND_TIMEOUT_MS) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`The page did not answer within ${timeoutMs / 1000}s (it is busy or frozen). Wait and try again, or reload it.`)), timeoutMs);
+  });
+  return Promise.race([chrome.debugger.sendCommand({ tabId }, method, params), timeout]).finally(() => clearTimeout(timer));
 }
 
 export async function ensureCdpAttached(tabId) {
@@ -53,10 +60,14 @@ export async function ensureCdpAttached(tabId) {
     await chrome.debugger.attach({ tabId }, '1.3');
     st.attached = true;
     await Promise.allSettled([
-      sendCommand(tabId, 'Runtime.enable'),
-      sendCommand(tabId, 'Log.enable'),
-      sendCommand(tabId, 'Network.enable', { maxPostDataSize: 0 }),
-      sendCommand(tabId, 'Page.enable'),
+      sendCommand(tabId, 'Runtime.enable', {}, 2500),
+      sendCommand(tabId, 'Log.enable', {}, 2500),
+      sendCommand(tabId, 'Network.enable', { maxPostDataSize: 0 }, 2500),
+      sendCommand(tabId, 'Page.enable', {}, 2500),
+      // The agent works in background tabs while the user uses another one. A hidden tab runs no animation
+      // frames, so each mouseMoved waited ~5s for its ack (measured 5003ms; 8ms with this on) and the page's
+      // own focus-dependent code misbehaved. Focus emulation keeps the tab rendering and focused until detach.
+      sendCommand(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true }, 2500),
     ]);
     return true;
   } catch (e) {
@@ -143,16 +154,22 @@ export async function cdpClick(tabId, x, y) {
   return true;
 }
 
-/** Inserts text in visible human-like fast bursts (capped at ~420ms total) via CDP Input.insertText. */
-export async function cdpType(tabId, text) {
+/**
+ * Inserts the text in ONE step, so all of it lands in the focused field. Typing it in bursts looked nicer but put the
+ * rest into another field when the page moved focus after the first burst (a box that appears and takes focus).
+ * `segmented` fields (one box per digit) want exactly that focus move, so only those are typed key by key.
+ */
+export async function cdpType(tabId, text, { segmented = false } = {}) {
   if (!(await ensureCdpAttached(tabId))) return false;
   const str = String(text ?? '');
   if (!str) return true;
-  const chunkSize = str.length <= 24 ? 1 : Math.max(2, Math.ceil(str.length / 22));
-  for (let i = 0; i < str.length; i += chunkSize) {
-    const chunk = str.slice(i, i + chunkSize);
-    await sendCommand(tabId, 'Input.insertText', { text: chunk });
-    if (i + chunkSize < str.length) await new Promise((r) => setTimeout(r, 18));
+  if (!segmented) {
+    await sendCommand(tabId, 'Input.insertText', { text: str });
+    return true;
+  }
+  for (const ch of str) {
+    await sendCommand(tabId, 'Input.insertText', { text: ch });
+    await new Promise((r) => setTimeout(r, 30));
   }
   return true;
 }

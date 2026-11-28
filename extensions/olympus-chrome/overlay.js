@@ -5,7 +5,7 @@
  * and a floating bottom status pill with an instant Stop button.
  */
 (() => {
-  const VERSION = 3;
+  const VERSION = 5;
   const HOST_ID = 'olympus-coder-overlay-host';
   const existing = window.__olympusOverlay;
   // Keep a live overlay of this version. One left by an older or reloaded extension is replaced: its
@@ -330,6 +330,38 @@
     return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
   }
 
+  /**
+   * Runs step(progress 0..1) on animation frames and resolves at the end. A background tab gets no animation
+   * frames, so there it jumps straight to the end; the safety timer covers a tab hidden mid-animation. Without
+   * this the agent would wait forever on a cursor glide nobody can see while the user works in another tab.
+   */
+  function animate(duration, step) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        step(1);
+        resolve();
+      };
+      if (document.hidden) return finish();
+      const start = performance.now();
+      const safety = setTimeout(finish, duration + 250);
+      const frame = (now) => {
+        if (done) return;
+        const raw = Math.min(1, (now - start) / duration);
+        if (raw >= 1) {
+          clearTimeout(safety);
+          finish();
+          return;
+        }
+        step(raw);
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+  }
+
   /** Smoothly glides the virtual cursor from its current position to (targetX, targetY) along a natural slight arc. */
   function moveTo(targetX, targetY, label, rect) {
     ensureMounted();
@@ -350,35 +382,22 @@
     const cx = midX + nx * bend;
     const cy = midY + ny * bend;
 
-    return new Promise((resolve) => {
-      if (dist < 2) {
-        curX = x1;
-        curY = y1;
-        cursorEl.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
-        if (rect) setHighlight(rect);
-        saveCursor();
-        resolve();
-        return;
-      }
-      const start = performance.now();
-      function frame(now) {
-        const raw = Math.min(1, (now - start) / duration);
-        const t = easeInOutCubic(raw);
-        const u = 1 - t;
-        curX = u * u * x0 + 2 * u * t * cx + t * t * x1;
-        curY = u * u * y0 + 2 * u * t * cy + t * t * y1;
-        cursorEl.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
-        if (raw >= 0.72 && rect) setHighlight(rect);
-        if (raw < 1) {
-          requestAnimationFrame(frame);
-        } else {
-          curX = x1;
-          curY = y1;
-          saveCursor();
-          resolve();
-        }
-      }
-      requestAnimationFrame(frame);
+    if (dist < 2) {
+      curX = x1;
+      curY = y1;
+      cursorEl.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+      if (rect) setHighlight(rect);
+      saveCursor();
+      return Promise.resolve();
+    }
+    return animate(duration, (raw) => {
+      const t = easeInOutCubic(raw);
+      const u = 1 - t;
+      curX = raw >= 1 ? x1 : u * u * x0 + 2 * u * t * cx + t * t * x1;
+      curY = raw >= 1 ? y1 : u * u * y0 + 2 * u * t * cy + t * t * y1;
+      cursorEl.style.transform = `translate3d(${curX}px, ${curY}px, 0)`;
+      if (raw >= 0.72 && rect) setHighlight(rect);
+      if (raw >= 1) saveCursor();
     });
   }
 
@@ -396,7 +415,8 @@
     await moveTo(x, y, label || 'Clicking', rect);
     cursorEl.classList.add('clicking');
     spawnRipple(curX, curY);
-    await new Promise((r) => setTimeout(r, 120));
+    // background tabs run timers at most once a second; nobody sees the press there anyway
+    if (!document.hidden) await new Promise((r) => setTimeout(r, 120));
     cursorEl.classList.remove('clicking');
   }
 
@@ -412,22 +432,45 @@
     if (Math.abs(delta) < 2) return Promise.resolve(destTop);
 
     const duration = Math.max(240, Math.min(560, Math.round(220 + Math.abs(delta) * 0.28)));
-    return new Promise((resolve) => {
-      const start = performance.now();
-      function step(now) {
-        const raw = Math.min(1, (now - start) / duration);
-        const t = easeInOutCubic(raw);
-        window.scrollTo(window.scrollX, Math.round(startTop + delta * t));
-        if (raw < 1) requestAnimationFrame(step);
-        else resolve(window.scrollY);
-      }
-      requestAnimationFrame(step);
-    });
+    return animate(duration, (raw) => {
+      window.scrollTo(window.scrollX, Math.round(startTop + delta * easeInOutCubic(raw)));
+    }).then(() => window.scrollY);
+  }
+
+  /** The biggest pane that scrolls, for apps whose window itself doesn't (header and sidebar fixed around a pane). */
+  function mainScroller() {
+    let best = null;
+    let bestArea = 0;
+    let scanned = 0;
+    for (const el of document.body?.getElementsByTagName('*') || []) {
+      if (++scanned > 8000) break;
+      if (el.scrollHeight - el.clientHeight < 40 || el.clientHeight < 80) continue;
+      if (!/(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY)) continue;
+      const r = el.getBoundingClientRect();
+      const area = Math.max(0, Math.min(r.right, window.innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0));
+      if (area > bestArea) [best, bestArea] = [el, area];
+    }
+    return best;
   }
 
   async function scrollDirection(direction) {
     const d = direction || 'down';
     const label = d === 'top' ? 'Scrolling to top' : d === 'bottom' ? 'Scrolling to bottom' : `Scrolling ${d}`;
+    const windowMax = document.documentElement.scrollHeight - window.innerHeight;
+    const pane = windowMax < 4 ? mainScroller() : null;
+    if (pane) {
+      const max = pane.scrollHeight - pane.clientHeight;
+      const from = pane.scrollTop;
+      const step = Math.round(pane.clientHeight * 0.72);
+      const to = Math.max(0, Math.min(max, d === 'top' ? 0 : d === 'bottom' ? max : from + (d === 'up' ? -step : step)));
+      ensureMounted();
+      setStatus(label);
+      highlightEl?.classList.remove('show');
+      await animate(360, (raw) => {
+        pane.scrollTop = Math.round(from + (to - from) * easeInOutCubic(raw));
+      });
+      return { scrollY: Math.round(pane.scrollTop), maxScrollY: max };
+    }
     let dest = window.scrollY;
     if (d === 'top') dest = 0;
     else if (d === 'bottom') dest = document.documentElement.scrollHeight;
