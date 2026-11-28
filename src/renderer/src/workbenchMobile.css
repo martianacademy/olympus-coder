@@ -183,6 +183,11 @@
     border-right: none;
   }
 
+  /* Phone layout: the tree fills the panel and swaps with the editor, so there is nothing to resize. */
+  .files-panel .explorer-resize {
+    display: none;
+  }
+
   .files-back-btn {
     width: auto !important;
     padding: 0 12px !important;
@@ -203,10 +208,6 @@
     margin: 0 6px;
     border-radius: 10px;
     gap: 7px;
-  }
-
-  .files-panel .tree-row .tree-act-quick {
-    display: none !important;
   }
 
   /* Git tab: clean GitHub Mobile underline sub-tabs instead of boxy segmented strip. */
@@ -310,8 +311,11 @@
   }
 }
 
+/* `backwards`, not `both`: a fill that outlives the animation leaves translateX(0) on the column, and any transform
+   makes it the containing block of every `position: fixed` menu inside it (the Files and Git "More" menus then opened
+   shifted by the column's left edge, off-screen). The phone sheet sits at inset 0, so its fill does no harm. */
 .workbench-col:not(.is-sheet) {
-  animation: wb-slide-in-desk 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: wb-slide-in-desk 0.18s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .workbench-col.is-sheet {
@@ -343,7 +347,6 @@ html[data-motion='reduce'] .workbench-col.is-sheet.is-closing {
 }
 
 @media (pointer: coarse) {
-  .files-panel .tree-row .tree-act-quick,
   .git-panel .git-row .git-act-quick {
     display: none !important;
   }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, forwardRef } from 'react';
-import { ChevronDown, ChevronRight, File, FilePlus, Folder, FolderOpen, FolderPlus, MoreHorizontal, PanelLeft, Pencil, RefreshCw, Save, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, EllipsisVertical, File, FilePlus, Folder, FolderOpen, FolderPlus, MoreHorizontal, PanelLeft, RefreshCw, Save, X } from 'lucide-react';
 import type { FileEntry } from '@shared/types';
 import { api } from '../api';
 import { PanelSkeleton } from './Skeleton';
@@ -56,6 +56,11 @@ function NameInput({ initial, onDone }: { initial: string; onDone: (v: string) =
 const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const nameOf = (p: string) => p.split('/').pop() ?? p;
 
+const EXPLORER_MIN = 110;
+const EXPLORER_DEFAULT = 230;
+/** Room the editor keeps next to the explorer (also in styles.css `.explorer`). */
+const EDITOR_MIN = 120;
+
 /** Explorer + editor for one project. `gitMarks` colors changed files; `refreshKey` reloads after agent turns. */
 export const FilesPanel = forwardRef<FilesPanelHandle, { projectId: string; dark: boolean; gitMarks: Record<string, string>; refreshKey: number; onSaved?: () => void }>(function FilesPanel(
   { projectId, dark, gitMarks, refreshKey, onSaved },
@@ -70,26 +75,50 @@ export const FilesPanel = forwardRef<FilesPanelHandle, { projectId: string; dark
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<(ExplorerMenuTarget & { entry?: FileEntry }) | null>(null);
   const [error, setError] = useState('');
-  // Explorer column width: dragged from the edge handle, remembered in localStorage (the ≤620px container keeps 170px).
+  // Explorer column width: dragged from its edge handle (mouse, pen or touch) or with the arrow keys, remembered in
+  // localStorage. Free at any panel size: CSS caps it so the editor keeps EDITOR_MIN px (styles.css `.explorer`).
+  const explorerRef = useRef<HTMLDivElement>(null);
   const [explorerW, setExplorerW] = useState(() => {
     const n = Number(localStorage.getItem('olympus.explorerWidth'));
-    return Number.isFinite(n) && n >= 150 && n <= 480 ? n : 230;
+    return Number.isFinite(n) && n >= EXPLORER_MIN ? n : EXPLORER_DEFAULT;
   });
   useEffect(() => {
     localStorage.setItem('olympus.explorerWidth', String(explorerW));
   }, [explorerW]);
-  const startResize = (e: React.MouseEvent) => {
+  /** Widest the explorer can be right now: the Files panel minus room for the editor. */
+  const explorerMax = () => {
+    const panel = explorerRef.current?.parentElement?.getBoundingClientRect().width ?? 0;
+    return Math.max(EXPLORER_MIN, panel - EDITOR_MIN);
+  };
+  const clampExplorer = (w: number) => Math.round(Math.min(explorerMax(), Math.max(EXPLORER_MIN, w)));
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
     e.preventDefault();
-    const start = { x: e.clientX, w: explorerW };
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    // Start from the width on screen (the stored one may be wider than this panel allows).
+    const start = { x: e.clientX, w: explorerRef.current?.getBoundingClientRect().width ?? explorerW };
     document.body.classList.add('explorer-resizing');
-    const move = (ev: MouseEvent) => setExplorerW(Math.min(480, Math.max(150, start.w + ev.clientX - start.x)));
+    const move = (ev: PointerEvent) => setExplorerW(clampExplorer(start.w + ev.clientX - start.x));
     const up = () => {
       document.body.classList.remove('explorer-resizing');
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
     };
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  };
+  const resizeByKey = (e: React.KeyboardEvent) => {
+    const step = e.shiftKey ? 64 : 16;
+    const now = explorerRef.current?.getBoundingClientRect().width ?? explorerW;
+    if (e.key === 'ArrowLeft') setExplorerW(clampExplorer(now - step));
+    else if (e.key === 'ArrowRight') setExplorerW(clampExplorer(now + step));
+    else if (e.key === 'Home') setExplorerW(EXPLORER_MIN);
+    else if (e.key === 'End') setExplorerW(explorerMax());
+    else return;
+    e.preventDefault();
   };
   const filesRef = useRef(files);
   filesRef.current = files;
@@ -290,7 +319,7 @@ export const FilesPanel = forwardRef<FilesPanelHandle, { projectId: string; dark
         return (
           <div key={e.path}>
             <div
-              className={`tree-row ${active === e.path ? 'active' : ''} ${mark ? `git-${mark === '?' ? 'new' : mark === 'D' ? 'del' : 'mod'}` : ''}`}
+              className={`tree-row ${active === e.path ? 'active' : ''} ${menu?.rel === e.path ? 'menu-open' : ''} ${mark ? `git-${mark === '?' ? 'new' : mark === 'D' ? 'del' : 'mod'}` : ''}`}
               style={{ paddingLeft: 8 + depth * 12 }}
               onClick={() => (e.dir ? toggle(e.path) : void open(e.path))}
               onContextMenu={(ev) => (ev.preventDefault(), setMenu({ rel: e.path, dir: e.dir, x: ev.clientX, y: ev.clientY, entry: e }))}
@@ -301,25 +330,12 @@ export const FilesPanel = forwardRef<FilesPanelHandle, { projectId: string; dark
               {renaming === e.path ? <NameInput initial={e.name} onDone={(v) => void rename(e.path, v)} /> : <span className="grow tree-name">{e.name}</span>}
               {mark && <span className="git-mark">{mark === '?' ? 'U' : mark}</span>}
               <span className="row-actions">
-                {e.dir && (
-                  <>
-                    <button className="btn ghost icon tree-act-quick" title="New file" onClick={(ev) => (ev.stopPropagation(), setExpanded((x) => new Set([...x, e.path])), !children[e.path] && void loadDir(e.path), setCreating({ dir: e.path, isDir: false }))}>
-                      <FilePlus size={12} />
-                    </button>
-                    <button className="btn ghost icon tree-act-quick" title="New folder" onClick={(ev) => (ev.stopPropagation(), setExpanded((x) => new Set([...x, e.path])), !children[e.path] && void loadDir(e.path), setCreating({ dir: e.path, isDir: true }))}>
-                      <FolderPlus size={12} />
-                    </button>
-                  </>
-                )}
-                <button className="btn ghost icon tree-act-quick" title="Rename" onClick={(ev) => (ev.stopPropagation(), setRenaming(e.path))}>
-                  <Pencil size={11} />
-                </button>
-                <button className="btn ghost icon tree-act-quick" title="Move to Trash" onClick={(ev) => (ev.stopPropagation(), void trash(e))}>
-                  <Trash2 size={12} />
-                </button>
                 <button
-                  className="btn ghost icon"
-                  title="More: open in an editor, reveal, copy path"
+                  className="btn ghost icon tree-row-more"
+                  title="More: new file or folder, rename, trash, open in an editor, reveal, copy path"
+                  aria-label={`More actions for ${e.name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menu?.rel === e.path}
                   data-testid="tree-row-more"
                   onPointerDown={(ev) => ev.stopPropagation()}
                   onClick={(ev) => {
@@ -328,7 +344,7 @@ export const FilesPanel = forwardRef<FilesPanelHandle, { projectId: string; dark
                     setMenu((cur) => (cur && cur.rel === e.path ? null : { rel: e.path, dir: e.dir, x: r.right - 4, y: r.bottom + 4, entry: e }));
                   }}
                 >
-                  <MoreHorizontal size={13} />
+                  <EllipsisVertical size={14} />
                 </button>
               </span>
             </div>
@@ -344,7 +360,7 @@ export const FilesPanel = forwardRef<FilesPanelHandle, { projectId: string; dark
   return (
     <div className={`files-panel ${files.length === 0 ? 'no-open-files' : ''}`}>
       {showTree && (
-        <div className="explorer" style={{ '--explorer-w': `${explorerW}px` } as React.CSSProperties}>
+        <div className="explorer" ref={explorerRef} style={{ '--explorer-w': `${explorerW}px` } as React.CSSProperties}>
           <div className="panel-toolbar">
             <span className="explorer-title">Files</span>
             <div className="spacer" />
@@ -408,9 +424,13 @@ export const FilesPanel = forwardRef<FilesPanelHandle, { projectId: string; dark
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize explorer"
+            aria-valuenow={explorerW}
+            aria-valuemin={EXPLORER_MIN}
+            tabIndex={0}
             title="Drag to resize — double-click to reset"
-            onMouseDown={startResize}
-            onDoubleClick={() => setExplorerW(230)}
+            onPointerDown={startResize}
+            onKeyDown={resizeByKey}
+            onDoubleClick={() => setExplorerW(EXPLORER_DEFAULT)}
             data-testid="explorer-resize"
           />
         </div>

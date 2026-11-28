@@ -290,7 +290,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 
 /* files */
 .files-panel { flex: 1; display: flex; min-height: 0; }
-.explorer { width: var(--explorer-w, 230px); flex: none; border-right: 1px solid var(--border); display: flex; flex-direction: column; background: var(--panel); min-height: 0; position: relative; }
+.explorer { width: min(var(--explorer-w, 230px), calc(100% - 120px)); min-width: 110px; flex: none; border-right: 1px solid var(--border); display: flex; flex-direction: column; background: var(--panel); min-height: 0; position: relative; }
 .explorer-resize { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; z-index: 5; touch-action: none; border-radius: 3px; }
 .explorer-resize:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 body.explorer-resizing, body.explorer-resizing * { cursor: col-resize !important; user-select: none !important; }
@@ -311,8 +311,6 @@ body.explorer-resizing, body.explorer-resizing * { cursor: col-resize !important
 .tree-row { display: flex; align-items: center; gap: 5px; height: 26px; padding-right: 6px; cursor: pointer; white-space: nowrap; }
 .tree-row:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
 .tree-row.active { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-.tree-row .row-actions { display: none; }
-.tree-row:hover .row-actions { display: flex; }
 .tree-row .btn.icon { padding: 3px; }
 .git-mark { font-size: .78em; font-weight: 700; font-family: var(--code-font); }
 .tree-row.git-mod .grow, .tree-row.git-mod .git-mark { color: var(--warning); }
@@ -423,10 +421,9 @@ body.explorer-resizing, body.explorer-resizing * { cursor: col-resize !important
 .workbench-col { min-width: 340px; }
 .workbench-tabs { overflow: hidden; }
 .workbench-tabs > button { white-space: nowrap; }
-/* narrow panel: icon-only tabs and a slimmer explorer */
+/* narrow panel: icon-only tabs (the explorer width is the user's, capped by the panel: `.explorer` above) */
 .workbench { container-type: inline-size; }
 @container (max-width: 470px) { .wb-label { display: none; } }
-@container (max-width: 620px) { .explorer { width: 170px; } }
 
 .mode-switch button.active { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); color: var(--text); }
 button.pill { background: transparent; font: inherit; font-size: .86em; color: var(--muted); }
@@ -1018,8 +1015,15 @@ button.orch-target:hover { color: var(--accent); text-decoration: underline; }
 .tree-row { position: relative; white-space: nowrap; height: 26px; }
 .tree-row > svg, .tree-row > span:not(.tree-name) { flex: none; }
 .tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tree-row .row-actions { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); margin: 0; background: inherit; padding: 1px 2px; border-radius: calc(var(--radius) - 4px); }
 .tree-row:has(.rename-input) .row-actions, .tree-row:has(.rename-input) .git-mark { display: none; }
+/* One "⋮" per row (every action is in its menu, ExplorerMenu.tsx). Its slot is always kept at the row end, so it never
+   covers the name and nothing moves when it appears on hover, keyboard focus, or while its menu is open. */
+.tree-row .row-actions { display: inline-flex; flex: none; margin-right: -3px; visibility: hidden; }
+.tree-row:is(:hover, :focus-within, .menu-open) .row-actions { visibility: visible; }
+.tree-row .tree-row-more { padding: 2px; color: var(--muted); }
+.tree-row .tree-row-more:hover, .tree-row.menu-open .tree-row-more { color: var(--text); }
+.explorer-resize:focus-visible { outline: none; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+@media (pointer: coarse) { .tree-row .row-actions { visibility: visible; } }
 .editor-path { display: flex; align-items: center; gap: 6px; padding-top: 2px; padding-bottom: 2px; }
 .wrap-toggle { padding: 3px !important; color: var(--muted); }
 .wrap-toggle.on { color: var(--accent); }
