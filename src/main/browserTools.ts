@@ -202,7 +202,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
 
 function needVersion(version: string, params: Record<string, unknown>) {
   if (extensionAtLeast(version, params)) return;
-  throw new Error(`This needs the Olympus Chrome Extension ${version} or newer. Ask the user to reload it on chrome://extensions (or update it).`);
+  throw new Error(`This needs the Olympus Chrome Extension ${version} or newer. Ask the user to update it: the Chrome Web Store one on chrome://extensions with Developer mode → Update, one from a folder with Reload.`);
 }
 
 // ── Questions to the user that outlive one call ──

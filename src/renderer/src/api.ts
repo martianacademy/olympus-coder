@@ -292,6 +292,7 @@ export const api = {
     status: () => call<BrowserBridgeStatus>('browser.status'),
     revealExtension: () => call<void>('browser.revealExtension'),
     openChromeExtensions: () => call<boolean>('browser.openChromeExtensions'),
+    openStore: () => call<boolean>('browser.openStore'),
   },
 
   setToolRules: (rules: ToolRule[]) => call<Settings>('tools.rules', rules),

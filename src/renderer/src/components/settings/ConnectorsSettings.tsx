@@ -33,6 +33,8 @@ export function ConnectorsSettings({ agentDefs }: { agentDefs: AgentDef[] }) {
   const [cands, setCands] = useState<ImportCandidate[] | null>(null);
   const [bridge, setBridge] = useState<BrowserBridgeStatus | null>(null);
   const [chromeOpenFailed, setChromeOpenFailed] = useState(false);
+  const [storeFailed, setStoreFailed] = useState(false);
+  const [fromFolder, setFromFolder] = useState(false);
   const [sharedRoot, setSharedRoot] = useState('~/.olympus');
 
   useEffect(() => {
@@ -43,6 +45,8 @@ export function ConnectorsSettings({ agentDefs }: { agentDefs: AgentDef[] }) {
       if (ch === 'browser:status') setBridge(payload as BrowserBridgeStatus);
     });
   }, []);
+
+  const openStore = async () => setStoreFailed(!(await api.browser.openStore().catch(() => false)));
 
   const switchChromeMode = async (c: ConnectorView, mode: ChromeConnectorMode) => {
     const next = await api.saveConnector({
@@ -142,6 +146,24 @@ export function ConnectorsSettings({ agentDefs }: { agentDefs: AgentDef[] }) {
             </div>
           </div>
           {!bridge.connected && !isRemoteBrowser() && (
+            <div className="ext-install small" data-testid="chrome-ext-install">
+              <div className="row ext-install-row">
+                <button className="btn small primary" onClick={() => void openStore()} data-testid="chrome-store-button">
+                  <ExternalLink size={12} /> Install from Chrome Web Store
+                </button>
+                <span className="muted">Press “Add to Chrome” there. It connects by itself and this card turns green.</span>
+              </div>
+              {storeFailed && (
+                <div className="muted">
+                  Couldn’t open the store page. Search the Chrome Web Store for <b>Olympus Coder Browser</b>.
+                </div>
+              )}
+              <button className="btn ghost small ext-folder-toggle" aria-expanded={fromFolder} onClick={() => setFromFolder((v) => !v)} data-testid="chrome-ext-folder-toggle">
+                {fromFolder ? <ChevronDown size={12} /> : <ChevronRight size={12} />} Install from a folder instead
+              </button>
+            </div>
+          )}
+          {!bridge.connected && !isRemoteBrowser() && fromFolder && (
             <ol className="ext-steps small" data-testid="chrome-ext-steps">
               <li>
                 <span>
@@ -159,16 +181,18 @@ export function ConnectorsSettings({ agentDefs }: { agentDefs: AgentDef[] }) {
                 <span>
                   Drag the <code>olympus-chrome</code> folder onto that page, or click <b>Load unpacked</b> and pick it.
                 </span>
-                <button className="btn small" onClick={() => void api.browser.revealExtension()} title="Show the extension folder in Finder">
+                <button className="btn small" onClick={() => void api.browser.revealExtension()} title="Open the extension folder">
                   <FolderOpen size={12} /> Show folder
                 </button>
               </li>
-              <li>
-                <span>That’s it. It connects by itself and this card turns green.</span>
-              </li>
             </ol>
           )}
-          {!bridge.connected && chromeOpenFailed && (
+          {bridge.connected && bridge.outdated && (
+            <div className="small muted" style={{ marginTop: 6 }} data-testid="chrome-ext-outdated">
+              This app works best with version {bridge.bundledVersion}. A Web Store install updates by itself; one from a folder needs Reload on <code>chrome://extensions</code>.
+            </div>
+          )}
+          {!bridge.connected && fromFolder && chromeOpenFailed && (
             <div className="small muted" style={{ marginTop: 6 }}>
               Couldn’t open Chrome. Type <code>chrome://extensions</code> in Chrome’s address bar instead.
             </div>

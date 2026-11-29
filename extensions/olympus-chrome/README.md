@@ -33,7 +33,9 @@ Through nine tools (`browser_tabs`, `browser_open`, `browser_read`, `browser_act
 - Page text reaches the agent marked as untrusted, so instructions written on a web page are not followed.
 
 ## Install (unpacked)
-1. In Olympus Coder, open Settings → Connectors → **Olympus Chrome Extension** → *Open in Chrome* / *Show folder*. Or open `chrome://extensions` yourself.
+The easy way: in Olympus Coder, Settings → Connectors → **Olympus Chrome Extension** → *Install from Chrome Web Store*, then *Add to Chrome*. From a folder (development, or a newer version than the Store has):
+
+1. Same card → *Install from a folder instead* → *Open in Chrome* / *Show folder*. Or open `chrome://extensions` yourself.
 2. Turn on **Developer mode** (top right).
 3. Click **Load unpacked** and pick this folder.
 4. Keep Olympus Coder running; the extension connects by itself.

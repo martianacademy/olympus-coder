@@ -908,6 +908,9 @@ export interface BrowserBridgeStatus {
   extensionId?: string;
   extensionVersion?: string;
   extensionPath: string;
+  /** The extension version this app comes with; `outdated` = the connected one is older. */
+  bundledVersion?: string;
+  outdated?: boolean;
   /** Connected Chromes (profiles with the extension). */
   browsers?: number;
 }

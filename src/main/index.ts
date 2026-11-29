@@ -7,7 +7,7 @@ import type { AppState, AttachmentView, DeskEvents, MaxEffortSettings, ProcActio
 import * as agents from './agents';
 import { cancelMaxEffort, effectiveMaxEffort, initMaxEffort, isMaxEffortRunning, runMaxEffortTurn, updateThreadMaxEffort } from './maxEffort';
 import { cleanBrowserSites } from '@shared/browserSites';
-import { browserBridgeStatus, extensionFolderPath, openChromeExtensionsPage, startBrowserBridge, stopBrowserBridge } from './browserBridge';
+import { browserBridgeStatus, CHROME_STORE_URL, extensionFolderPath, openChromeExtensionsPage, openChromeStorePage, startBrowserBridge, stopBrowserBridge } from './browserBridge';
 import * as attachments from './attachments';
 import { readClipboardMessage, writeClipboard, type ClipboardPayload } from './clipboard';
 import * as catalog from './catalog';
@@ -182,8 +182,10 @@ const announceProjects = () => emit('projects:changed', store.listProjectsWithMi
 store.onProjectsWritten(() => projectsWatch?.notify());
 initOrchestrator(emit);
 initMaxEffort(emit);
-if (process.env.OLYMPUS_TEST_HIDDEN !== '1') {
-  void startBrowserBridge(emit).catch(() => {});
+// A hidden test run must not take the port of the app the user is running; it can ask for one of its own.
+const testBridgePort = Number(process.env.OLYMPUS_TEST_BRIDGE_PORT) || 0;
+if (process.env.OLYMPUS_TEST_HIDDEN !== '1' || testBridgePort) {
+  void startBrowserBridge(emit, testBridgePort || undefined).catch(() => {});
 }
 setTerminalEmitter(emit);
 /** The ACP client features' events (live agent terminals, files agents wrote): same channel and lock rule as `emit`. */
@@ -700,6 +702,7 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
   'connectors.candidates': () => connectors.importCandidates(),
   'browser.status': () => browserBridgeStatus(),
   'browser.openChromeExtensions': () => openChromeExtensionsPage(),
+  'browser.openStore': async () => (await openChromeStorePage()) || shell.openExternal(CHROME_STORE_URL).then(() => true, () => false),
   'browser.revealExtension': () => {
     const dir = extensionFolderPath();
     if (existsSync(dir)) void shell.openPath(dir);

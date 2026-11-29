@@ -57,6 +57,7 @@ export const DENIED = new Set([
   'skills.reveal',
   'browser.revealExtension',
   'browser.openChromeExtensions',
+  'browser.openStore',
   'preview.openDefault',
   'preview.reveal',
   'preview.saveAs',

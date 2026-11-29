@@ -5,6 +5,7 @@
 import { registerHooks } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { request as plainRequest } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -93,6 +94,25 @@ function rawWsUpgrade(port, origin) {
 function chromeExtensionIdFromKey(base64SpkiKey) {
   const digest = createHash('sha256').update(Buffer.from(base64SpkiKey, 'base64')).digest('hex').slice(0, 32);
   return [...digest].map((ch) => String.fromCharCode(97 + parseInt(ch, 16))).join('');
+}
+
+/** The smallest extension: connects and says hello. */
+async function fakeExtension(port) {
+  const sock = await new Promise((resolve, reject) => {
+    const req = plainRequest({ host: '127.0.0.1', port, path: '/', headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'MDEyMzQ1Njc4OWFiY2RlZg==', Origin: `chrome-extension://${B.OLYMPUS_STORE_EXTENSION_ID}` } });
+    req.on('upgrade', (_res, socket) => resolve(socket));
+    req.on('error', reject);
+    req.end();
+  });
+  sock.on('error', () => {});
+  return {
+    hello: (version) => {
+      const body = Buffer.from(JSON.stringify({ type: 'hello', version, paused: false }));
+      const mask = Buffer.from([1, 2, 3, 4]);
+      sock.write(Buffer.concat([Buffer.from([0x81, 0x80 | body.length]), mask, Buffer.from(body.map((b, k) => b ^ mask[k & 3]))]));
+    },
+    close: () => sock.destroy(),
+  };
 }
 
 let pass = 0;
@@ -241,6 +261,39 @@ try {
     const needed = events.filter(([ch]) => ch === 'browser:needed');
     assert.equal(needed.length, 1);
     assert.equal(typeof needed[0][1].at, 'number');
+    await assert.rejects(() => T.handleBrowserTool('browser_tabs', {}, false), /Install from Chrome Web Store.*chromewebstore\.google\.com\/detail\/pnnfodplajfpoicpheoalahclkfoopnl/s);
+  });
+
+  await test('the Web Store page opens in Chrome, whatever the default browser is; false when Chrome cannot start', async () => {
+    if (process.platform !== 'darwin') return;
+    const bin = join(TMP, 'bin');
+    mkdirSync(bin, { recursive: true });
+    const log = join(TMP, 'open.log');
+    const fake = (code) => writeFileSync(join(bin, 'open'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexit ${code}\n`, { mode: 0o755 });
+    process.env.OLYMPUS_TEST_OPEN = join(bin, 'open');
+    try {
+      fake(0);
+      assert.equal(await B.openChromeStorePage(), true);
+      assert.equal(readFileSync(log, 'utf8').trim(), `-a Google Chrome https://chromewebstore.google.com/detail/${B.OLYMPUS_STORE_EXTENSION_ID}`);
+      fake(1);
+      assert.equal(await B.openChromeStorePage(), false);
+    } finally {
+      delete process.env.OLYMPUS_TEST_OPEN;
+    }
+  });
+
+  await test('status: the version this app comes with, and whether the connected extension is older', async () => {
+    const bundled = JSON.parse(readFileSync(join(APP, 'extensions/olympus-chrome/manifest.json'), 'utf8')).version;
+    assert.equal(B.browserBridgeStatus().bundledVersion, bundled);
+    assert.equal(B.browserBridgeStatus().outdated, false, 'nothing connected');
+    for (const [version, want] of [['0.3.0', true], [bundled, false], ['99.0.0', false], ['0.4', true]]) {
+      const ws = await fakeExtension(B.browserBridgeStatus().port);
+      ws.hello(version);
+      await new Promise((r) => setTimeout(r, 60));
+      assert.equal(B.browserBridgeStatus().outdated, want, version);
+      ws.close();
+      await new Promise((r) => setTimeout(r, 60));
+    }
   });
 } finally {
   B.stopBrowserBridge();

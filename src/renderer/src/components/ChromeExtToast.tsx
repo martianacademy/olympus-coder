@@ -5,7 +5,7 @@ import { onEvent } from '../api';
 /**
  * One quiet toast when an agent tries to use Chrome while the Olympus Chrome extension isn't connected
  * (main sends `browser:needed` at most once per 10 minutes). Set up opens Settings → Connectors, where the
- * extension card has the three install steps. It hides by itself once the extension connects.
+ * extension card opens its Chrome Web Store page. It hides by itself once the extension connects.
  */
 export function ChromeExtToast({ onSetUp }: { onSetUp: () => void }) {
   const [show, setShow] = useState(false);

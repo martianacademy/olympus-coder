@@ -12,7 +12,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { dirname, join } from 'node:path';
@@ -120,9 +120,21 @@ export function extensionFolderPath(): string {
   return candidates[0];
 }
 
+/** The extension version this app comes with, and was tested with. */
+function bundledExtensionVersion(): string | undefined {
+  try {
+    return String(JSON.parse(readFileSync(join(extensionFolderPath(), 'manifest.json'), 'utf8')).version);
+  } catch {
+    return undefined;
+  }
+}
+
 export function browserBridgeStatus(): BrowserBridgeStatus {
   const conn = latest();
+  const bundledVersion = bundledExtensionVersion();
   return {
+    bundledVersion,
+    outdated: Boolean(conn && bundledVersion && !extensionAtLeast(bundledVersion)),
     running: Boolean(server && boundPort > 0),
     port: boundPort,
     connected: Boolean(conn),
@@ -364,12 +376,18 @@ function notifyExtensionNeeded() {
   emitFn('browser:needed', { at: now });
 }
 
-/** Opens chrome://extensions in Google Chrome (a chrome:// URL can't go through shell.openExternal). Resolves false if Chrome couldn't be started. */
-export function openChromeExtensionsPage(): Promise<boolean> {
-  const url = 'chrome://extensions/';
+export const CHROME_STORE_URL = `https://chromewebstore.google.com/detail/${OLYMPUS_STORE_EXTENSION_ID}`;
+
+/** The extension's page in the Chrome Web Store, in Chrome itself: the default browser may be another one. */
+export const openChromeStorePage = () => openInChrome(CHROME_STORE_URL);
+/** chrome:// addresses can't go through shell.openExternal. */
+export const openChromeExtensionsPage = () => openInChrome('chrome://extensions/');
+
+/** Resolves false if Google Chrome couldn't be started. */
+function openInChrome(url: string): Promise<boolean> {
   const [cmd, args]: [string, string[]] =
     process.platform === 'darwin'
-      ? ['open', ['-a', 'Google Chrome', url]]
+      ? [process.env.OLYMPUS_TEST_OPEN || 'open', ['-a', 'Google Chrome', url]] // a test must never open the user's Chrome
       : process.platform === 'win32'
         ? ['cmd', ['/c', 'start', '', 'chrome', url]]
         : ['google-chrome', [url]];
@@ -377,7 +395,7 @@ export function openChromeExtensionsPage(): Promise<boolean> {
 }
 
 const NOT_CONNECTED = () =>
-  `The Olympus Chrome Extension is not installed or not connected, so the browser can't be used right now. Tell the user: Olympus Coder → Settings → Connectors → "Olympus Chrome Extension" has a 1-minute setup (chrome://extensions → Developer mode → Load unpacked → ${extensionFolderPath()}); it connects by itself.`;
+  `The Olympus Chrome Extension is not installed or not connected, so the browser can't be used right now. Tell the user: Olympus Coder → Settings → Connectors → "Olympus Chrome Extension" → Install from Chrome Web Store (${CHROME_STORE_URL}), then "Add to Chrome"; it connects by itself.`;
 
 function send<T>(conn: Conn, method: string, params: Record<string, unknown>, timeoutMs: number): Promise<T> {
   if (conn.paused) {

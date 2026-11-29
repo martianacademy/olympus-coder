@@ -1293,6 +1293,11 @@ button.pdash-chip:hover { color: var(--text); border-color: var(--accent); }
 .dictate-fallback { flex: none; }
 
 /* Chrome extension setup (Settings → Connectors) and the "an agent wants Chrome" toast */
+.ext-install { margin-top: 10px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ext-install-row { gap: 10px; flex-wrap: wrap; }
+.ext-install-row .btn { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.ext-install .btn.ext-folder-toggle { display: inline-flex; align-items: center; gap: 4px; padding-left: 0; padding-right: 0; color: var(--muted); }
+.ext-install .btn.ext-folder-toggle:hover { color: var(--text); background: none; }
 .ext-steps { margin: 10px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
 .ext-steps li { padding-left: 2px; line-height: 1.7; }
 .ext-steps li .btn { margin-left: 8px; display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
