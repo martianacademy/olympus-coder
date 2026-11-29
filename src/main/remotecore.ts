@@ -58,6 +58,9 @@ export const DENIED = new Set([
   'browser.revealExtension',
   'browser.openChromeExtensions',
   'browser.openStore',
+  // The macOS permission question appears on the Mac.
+  'computer.setUp',
+  'computer.openSettings',
   'preview.openDefault',
   'preview.reveal',
   'preview.saveAs',

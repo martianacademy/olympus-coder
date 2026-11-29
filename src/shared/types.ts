@@ -7,6 +7,7 @@ import type { VoiceSettings } from './voice';
 import type { ModelTags } from './modelTags';
 import type { PanelContext, PanelTool } from './panels';
 import type { BrowserSites } from './browserSites';
+import type { ComputerApps } from './computerApps';
 import type { MaxDeliberationItem, MaxEffortSettings } from './maxEffort';
 export type { ModelTags } from './modelTags';
 export type { MaxDeliberationItem, MaxEffortSettings, MaxRoundTrace } from './maxEffort';
@@ -675,6 +676,8 @@ export interface Settings {
   onboarded: boolean;
   /** Websites agents may use in the user's Chrome (Settings → Connectors). Unset = all sites. */
   browserSites?: BrowserSites;
+  /** Mac apps agents may use in the background (Settings → Connectors). Unset = off. */
+  computerApps?: ComputerApps;
   /** The one-time "set an app password" suggestion: hidden until a time ("Not now") or for good. */
   securityNudge?: { snoozedUntil?: number; never?: boolean };
   /** The phone app: off until turned on; listens on 127.0.0.1:port (or 0.0.0.0:port when `lan` is enabled). */

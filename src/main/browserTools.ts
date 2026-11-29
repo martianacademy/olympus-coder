@@ -3,10 +3,10 @@
  * Chrome Extension (`src/main/browserBridge.ts`) to every ACP coding agent.
  */
 import { hasSiteRules, isLocal, siteDecision, siteOf } from '@shared/browserSites';
-import type { ConfirmRequest } from '@shared/types';
 import { callBrowserExtension, extensionAtLeast, listBrowserTabs, saveBrowserScreenshot } from './browserBridge';
 import { checkUploads, findDownload, fmtBytes, pdfText, readUploads, saveBrowserPdf } from './browserFiles';
 import { getSettings } from './store';
+import { ANSWER_WAIT_MS, askUser, NotAnswered, notAnsweredText, withdrawQuestion, type ToolCallContext as BrowserCallContext } from './toolQuestions';
 
 /** Elements listed per read; the extension picks the ones nearest the visible part of the page. */
 const MAX_ELEMENTS = 150;
@@ -23,11 +23,7 @@ export const BROWSER_TOOL_NAMES = [
   'browser_close',
 ] as const;
 
-/** What a call needs from the chat it came from. `keep` = the card stays when the agent's request ends. */
-export interface BrowserCallContext {
-  ask: (req: ConfirmRequest, signal?: AbortSignal, keep?: boolean) => Promise<boolean>;
-  closed: () => boolean;
-}
+export type { ToolCallContext as BrowserCallContext } from './toolQuestions';
 
 // No enums and short texts: Antigravity disables any tool declaration over ~650 bytes (see tests/mcpTools.unit.mjs).
 // Values are validated in handleBrowserTool.
@@ -205,74 +201,6 @@ function needVersion(version: string, params: Record<string, unknown>) {
   throw new Error(`This needs the Olympus Chrome Extension ${version} or newer. Ask the user to update it: the Chrome Web Store one on chrome://extensions with Developer mode → Update, one from a folder with Reload.`);
 }
 
-// ── Questions to the user that outlive one call ──
-
-const ANSWER_WAIT_MS = 50_000; // agents drop tool calls that take a minute or more
-const ANSWER_KEEP_MS = 10 * 60_000;
-
-/** The user has not answered yet: the call ends, the card stays, and the same call again takes the answer. */
-class NotAnswered extends Error {}
-
-interface Question {
-  /** What the user was shown and what their Yes is good for. A call that means something else replaces the card. */
-  key: string;
-  result: Promise<boolean>;
-  ac: AbortController;
-  taken?: boolean;
-  giveUp?: ReturnType<typeof setTimeout>;
-}
-/** One open question per chat and kind ("upload", "dialog", "site x.com"). */
-const questions = new Map<string, Question>();
-
-function dropQuestion(id: string, q: Question): void {
-  clearTimeout(q.giveUp);
-  if (questions.get(id) === q) questions.delete(id);
-  q.ac.abort();
-}
-
-/** What the card asks about is gone (the box closed, the field went away): a Yes would do nothing. */
-function withdrawQuestion(id: string): void {
-  const q = questions.get(id);
-  if (q) dropQuestion(id, q);
-}
-
-async function askUser(id: string, key: string, req: ConfirmRequest, ctx: BrowserCallContext): Promise<boolean> {
-  let q = questions.get(id);
-  if (q && q.key !== key) {
-    dropQuestion(id, q);
-    q = undefined;
-  }
-  if (!q) {
-    const ac = new AbortController();
-    q = { key, ac, result: ctx.ask(req, ac.signal, true) };
-    q.result.catch(() => {});
-    questions.set(id, q);
-  }
-  const mine = q;
-  clearTimeout(mine.giveUp);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let poll: ReturnType<typeof setInterval> | undefined;
-  const later = new Promise<'later'>((r) => (timer = setTimeout(() => r('later'), ANSWER_WAIT_MS)));
-  const dropped = new Promise<'dropped'>((r) => (poll = setInterval(() => ctx.closed() && r('dropped'), 500)));
-  const out = await Promise.race([mine.result, later, dropped]).finally(() => {
-    clearTimeout(timer);
-    clearInterval(poll);
-  });
-  if (out === 'later') {
-    mine.giveUp = setTimeout(() => dropQuestion(id, mine), ANSWER_KEEP_MS);
-    throw new NotAnswered();
-  }
-  // The agent dropped its call (Stop, a cancelled turn): nobody is there to act on an answer.
-  if (out === 'dropped' || ctx.closed()) {
-    dropQuestion(id, mine);
-    return false;
-  }
-  if (questions.get(id) === mine) questions.delete(id);
-  if (out && mine.taken) throw new Error('Another call already used this approval.');
-  mine.taken = true;
-  return out;
-}
-
 // ── Site rules (Settings → Connectors) ──
 
 /** Sites the user approved in this chat (mode "ask"), until the app quits. */
@@ -308,7 +236,8 @@ async function guardSite(url: string, session: string, ctx?: BrowserCallContext)
       ],
       action: 'Allow in this chat',
     },
-    ctx,
+    // Noted the moment the user answers: every call that waits at this card sees it.
+    { ...ctx, ask: (...q) => ctx.ask(...q).then((yes) => (yes && approvedSites.set(session, (approvedSites.get(session) ?? new Set()).add(host)), yes)) },
   ).catch((e) => {
     if (approvedSites.get(session)?.has(host)) return true; // a call at the same time took the answer: it is for the whole chat
     throw e;
@@ -396,7 +325,7 @@ export async function handleBrowserTool(name: string, args: any, readOnlyOnly: b
       if (e instanceof Error) e.message = hideBlocked(e.message);
       throw e;
     }
-    return `The user has not answered the approval card yet, so nothing was done. The card stays open in the chat. Call ${name} again with the same arguments to keep waiting, or tell the user and end your turn.`;
+    return notAnsweredText(name);
   }
 }
 

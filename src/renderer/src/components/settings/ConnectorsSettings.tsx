@@ -6,6 +6,7 @@ import { api, onEvent } from '../../api';
 import { AgentLogo } from '../../logos';
 import { isRemoteBrowser } from '../../responsive';
 import { BrowserSitesSettings } from './BrowserSitesSettings';
+import { MacAppsSettings } from './MacAppsSettings';
 
 type Form = { id?: string; name: string; transport: 'stdio' | 'http'; command: string; args: string; env: string; url: string; headers: string; agents: 'all' | string[]; enabled: boolean; source?: string };
 const EMPTY: Form = { name: '', transport: 'stdio', command: '', args: '', env: '', url: '', headers: '', agents: 'all', enabled: true };
@@ -200,6 +201,7 @@ export function ConnectorsSettings({ agentDefs }: { agentDefs: AgentDef[] }) {
           <BrowserSitesSettings />
         </div>
       )}
+      <MacAppsSettings />
 
       {cands && (
         <div className="card set-card">

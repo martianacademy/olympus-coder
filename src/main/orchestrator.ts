@@ -40,6 +40,7 @@ import { canManageSchedules, handleScheduleTool, scheduleToolDefs } from './sche
 import { agentToolDefs, canManageAgents, handleAgentTool } from './agentTools';
 import { canManageProjects, handleProjectTool, projectToolDefs } from './projectTools';
 import { browserToolDefs, handleBrowserTool } from './browserTools';
+import { computerToolDefs, handleComputerTool } from './computerTools';
 import { confirmUntilClosed } from './elicitation';
 import { agySubagentSummary, discoverAgySubagents } from './agySubagents';
 import { claudeSubagentSummary, discoverClaudeSubagents } from './claudeSubagents';
@@ -688,7 +689,7 @@ export function toolsFor(t: Thread) {
   const schedules = canManageSchedules(t) ? scheduleToolDefs() : [];
   const agentMgmt = canManageAgents(t) ? agentToolDefs() : [];
   const projectMgmt = canManageProjects(t) ? projectToolDefs() : [];
-  const browser = browserToolDefs(Boolean(t.secondOpinion));
+  const browser = [...browserToolDefs(Boolean(t.secondOpinion)), ...computerToolDefs(Boolean(t.secondOpinion))];
   if (!canOrchestrate(t)) return [info, setTimerToolDef, ...term, ...browser, ...learn, ...schedules, ...agentMgmt, ...projectMgmt];
   // Keep every declaration under ~620 bytes: Antigravity disables MCP tools over ~650 bytes ("tool … is not enabled
   // for server …"; agy 1.5.11 enabled ≤642, disabled ≥679, see tests/mcpTools.unit.mjs). Agent ids are validated
@@ -964,6 +965,18 @@ async function callTool(threadId: string, name: string, args: any, closed: () =>
         });
         if (browserOut === undefined) throw new ToolError(`Unknown tool ${name}.`);
         text = browserOut;
+        break;
+      }
+      case 'app_list':
+      case 'app_open':
+      case 'app_read':
+      case 'app_act': {
+        const appOut = await handleComputerTool(name, args, Boolean(t.secondOpinion), t.id, {
+          ask: (req, signal, keep) => confirmUntilClosed(t.id, req, keep ? undefined : closed, signal),
+          closed,
+        });
+        if (appOut === undefined) throw new ToolError(`Unknown tool ${name}.`);
+        text = appOut;
         break;
       }
       default:

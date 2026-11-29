@@ -190,6 +190,30 @@ await test('sub-session workers expose terminal + timer tools without orchestrat
   }
 });
 
+await test('Mac apps: 4 app_* tools appear only with the setting (and on macOS), each under the Antigravity cutoff', () => {
+  const appTools = (th) => ORCH.toolsFor(th).filter((t) => t.name.startsWith('app_'));
+  assert.equal(appTools(mainThread).length, 0, 'off by default');
+  process.env.OLYMPUS_HELPER_TEST_SOCKET = '/nonexistent'; // also on Linux and Windows CI; nothing is called
+  S.updateSettings({ computerApps: { enabled: true, mode: 'ask', allow: [] } });
+  try {
+    const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
+    const want = { app_list: ro, app_open: { ...ro, readOnlyHint: false }, app_read: ro, app_act: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } };
+    const tools = appTools(mainThread);
+    assert.deepEqual(tools.map((t) => t.name), Object.keys(want));
+    for (const tool of tools) {
+      assert.deepEqual(tool.annotations, want[tool.name], tool.name);
+      assert.equal(tool.inputSchema.additionalProperties, false);
+      const bytes = agyDeclarationBytes(tool);
+      assert.ok(bytes <= AGY_TOOL_BYTES_CAP, `${tool.name} is ${bytes} bytes (> ${AGY_TOOL_BYTES_CAP})`);
+    }
+    const second = S.createThread(proj.id, 'claude', { title: 'Second opinion 3', secondOpinion: true });
+    assert.deepEqual(appTools(second).map((t) => t.name), ['app_list', 'app_read']);
+  } finally {
+    S.updateSettings({ computerApps: { enabled: false, mode: 'ask', allow: [] } });
+    delete process.env.OLYMPUS_HELPER_TEST_SOCKET;
+  }
+});
+
 rmSync(TMP, { recursive: true, force: true });
 console.log(`\nMCP tools suite: ${pass}/${pass + fail} passed.`);
 process.exit(fail ? 1 : 0);

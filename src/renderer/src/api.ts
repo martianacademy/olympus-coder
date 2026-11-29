@@ -1,3 +1,4 @@
+import type { ComputerApps, ComputerStatus } from '@shared/computerApps';
 import { clearDraft } from './drafts';
 import type { PanelContext, PanelTool } from '@shared/panels';
 import type {
@@ -293,6 +294,12 @@ export const api = {
     revealExtension: () => call<void>('browser.revealExtension'),
     openChromeExtensions: () => call<boolean>('browser.openChromeExtensions'),
     openStore: () => call<boolean>('browser.openStore'),
+  },
+  computer: {
+    status: () => call<ComputerStatus>('computer.status'),
+    setUp: () => call<ComputerStatus>('computer.setUp'),
+    openSettings: () => call<void>('computer.openSettings'),
+    apps: () => call<ComputerApps['allow']>('computer.apps'),
   },
 
   setToolRules: (rules: ToolRule[]) => call<Settings>('tools.rules', rules),

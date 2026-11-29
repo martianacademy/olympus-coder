@@ -7,7 +7,10 @@ import type { AppState, AttachmentView, DeskEvents, MaxEffortSettings, ProcActio
 import * as agents from './agents';
 import { cancelMaxEffort, effectiveMaxEffort, initMaxEffort, isMaxEffortRunning, runMaxEffortTurn, updateThreadMaxEffort } from './maxEffort';
 import { cleanBrowserSites } from '@shared/browserSites';
+import { cleanComputerApps } from '@shared/computerApps';
 import { browserBridgeStatus, CHROME_STORE_URL, extensionFolderPath, openChromeExtensionsPage, openChromeStorePage, startBrowserBridge, stopBrowserBridge } from './browserBridge';
+import { computerStatus, openAccessibilitySettings, setUpComputer, stopHelper } from './computerHelper';
+import { computerAppChoices } from './computerTools';
 import * as attachments from './attachments';
 import { readClipboardMessage, writeClipboard, type ClipboardPayload } from './clipboard';
 import * as catalog from './catalog';
@@ -251,6 +254,7 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
   'app.state': () => appState(),
   'settings.update': (patch: Partial<Settings>) => {
     if (patch.browserSites) patch = { ...patch, browserSites: cleanBrowserSites(patch.browserSites) };
+    if (patch.computerApps) patch = { ...patch, computerApps: cleanComputerApps(patch.computerApps) };
     const s = store.updateSettings(patch);
     if (patch.theme) nativeTheme.themeSource = s.theme.mode;
     if (patch.sharedRoot) {
@@ -258,6 +262,7 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
       projectsWatch?.rearm();
     }
     if ('updateMode' in patch || 'updateWifiOnly' in patch) updateSettingChanged();
+    if (patch.computerApps && !patch.computerApps.enabled) stopHelper();
     return s;
   },
 
@@ -708,6 +713,11 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
     if (existsSync(dir)) void shell.openPath(dir);
   },
 
+  'computer.status': () => computerStatus(Boolean(store.getSettings().computerApps?.enabled)),
+  'computer.setUp': () => setUpComputer(),
+  'computer.openSettings': () => openAccessibilitySettings(),
+  'computer.apps': () => computerAppChoices(),
+
   'tools.rules': (rules: Settings['toolRules']) => store.updateSettings({ toolRules: rules }),
   'tools.forgetSeen': () => store.updateSettings({ seenTools: [] }),
 
@@ -1007,6 +1017,7 @@ app.on('before-quit', (e) => {
   agents.shutdownAgents();
   stopOrchestrator();
   stopBrowserBridge();
+  stopHelper();
   killAllPtys();
   acpTerminals.killAll();
   shutdownVoice();
