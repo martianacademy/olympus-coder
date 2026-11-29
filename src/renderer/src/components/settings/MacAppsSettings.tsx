@@ -23,7 +23,8 @@ export function MacAppsSettings() {
   }, [look]);
   const ready = Boolean(apps?.enabled && status?.trusted);
   // The user is in System Settings giving the permission: the card turns green by itself.
-  useVisibleInterval(look, 2000, Boolean(apps?.enabled && status && !status.trusted && !status.error));
+  const [asking, setAsking] = useState(false);
+  useVisibleInterval(look, 2000, Boolean(apps?.enabled && status && !status.error && (!status.trusted || (asking && !status.screen))));
   useEffect(() => {
     if (ready && apps?.mode === 'ask') void api.computer.apps().then(setRunning).catch(() => {});
   }, [ready, apps?.mode]);
@@ -92,6 +93,29 @@ export function MacAppsSettings() {
               Turn on <b>Olympus Helper</b> there{isRemoteBrowser() ? ' on your Mac' : ''}.
             </span>
           </div>
+        </div>
+      )}
+      {ready && status.pictures && !status.screen && (
+        <div className="row ext-install-row small" style={{ marginTop: 10 }} data-testid="mac-apps-screen">
+          <span className="muted">Some apps can’t be read. Agents can look at a picture of their window instead.</span>
+          {!isRemoteBrowser() && (
+            <button
+              className="btn small"
+              data-testid="mac-apps-screen-allow"
+              onClick={() => {
+                setAsking(true);
+                setTimeout(() => setAsking(false), 2 * 60_000); // no endless looking
+                void api.computer.askScreen().then(setStatus, (e: Error) => setError(e.message));
+              }}
+            >
+              Allow window pictures
+            </button>
+          )}
+          {asking && (
+            <span className="muted">
+              Turn on <b>Olympus Helper</b> under Screen Recording.
+            </span>
+          )}
         </div>
       )}
       {apps.enabled && (

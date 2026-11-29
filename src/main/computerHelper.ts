@@ -42,7 +42,14 @@ export interface FrontEvent {
   idle: Idle;
 }
 
-export class HelperError extends Error {}
+export class HelperError extends Error {
+  /** Domain and number of a macOS error. */
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 function bundled(): { tgz: string; version: number } | null {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -148,7 +155,7 @@ function attach(socket: Socket): Link {
       if (!p) continue;
       l.pending.delete(m.id);
       clearTimeout(p.timer);
-      if (m.error) p.reject(new HelperError(String(m.error)));
+      if (m.error) p.reject(new HelperError(String(m.error), typeof m.code === 'string' ? m.code : undefined));
       else p.resolve(m);
     }
   });
@@ -254,6 +261,34 @@ export async function helperState(prompt = false): Promise<{ trusted: boolean; l
   return callHelper<{ trusted: boolean; locked: boolean }>('trusted', { prompt });
 }
 
+/** Tool calls under way: the helper is not restarted under one (it would lose every ref, and cut a click in two). */
+let busy = 0;
+export async function whileBusy<T>(fn: () => Promise<T>): Promise<T> {
+  busy++;
+  try {
+    return await fn();
+  } finally {
+    busy--;
+  }
+}
+/** A fresh helper next time, unless others than the `mine` calls use this one. */
+export function restartHelper(mine: number): boolean {
+  if (busy > mine) return false;
+  stopHelper();
+  return true;
+}
+
+/** May the helper take pictures of windows? A process keeps the answer it started with, so a "no" is asked of a fresh one now and then. */
+let screenAsked = 0;
+let screenLooked = 0;
+export async function screenAllowed(everyMs: number, mine: number): Promise<boolean> {
+  const look = async () => (await callHelper<{ allowed: boolean }>('screen')).allowed;
+  if (await look()) return true;
+  if (Date.now() - screenLooked < everyMs) return false;
+  screenLooked = Date.now();
+  return restartHelper(mine) && (await look());
+}
+
 /** For Settings. `check` starts the helper when it is installed (it shows nothing on screen). */
 export async function computerStatus(check = false): Promise<ComputerStatus> {
   const test = Boolean(process.env.OLYMPUS_HELPER_TEST_SOCKET);
@@ -262,7 +297,10 @@ export async function computerStatus(check = false): Promise<ComputerStatus> {
   if (supported && installed && (check || link)) {
     try {
       const { trusted } = await helperState();
-      return { supported, installed, running: true, trusted };
+      // Just asked for: the user is in System Settings, look with fresh eyes. Else the running helper's answer is enough.
+      const { possible, allowed } = await callHelper<{ possible: boolean; allowed: boolean }>('screen');
+      const screen = trusted && (allowed || (Date.now() - screenAsked < 2 * 60_000 && (await screenAllowed(8000, 0))));
+      return { supported, installed, running: true, trusted, screen, pictures: possible };
     } catch (e) {
       return { supported, installed, running: false, error: e instanceof Error ? e.message : String(e) };
     }
@@ -276,6 +314,14 @@ export async function setUpComputer(): Promise<ComputerStatus> {
   return computerStatus(true);
 }
 
-export function openAccessibilitySettings(): void {
-  if (process.platform === 'darwin') execFile(process.env.OLYMPUS_TEST_OPEN || '/usr/bin/open', ['x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'], () => {});
+/** The user pressed "Allow" for pictures: macOS shows its Screen Recording question for the helper (once; later only its Settings page helps). */
+export async function askScreen(): Promise<ComputerStatus> {
+  const again = screenAsked > 0;
+  screenAsked = Date.now();
+  if (!(await callHelper<{ allowed: boolean }>('screen', { ask: true })).allowed && again) openPrivacySettings('ScreenCapture');
+  return computerStatus(true);
+}
+
+export function openPrivacySettings(page: 'Accessibility' | 'ScreenCapture'): void {
+  if (process.platform === 'darwin') execFile(process.env.OLYMPUS_TEST_OPEN || '/usr/bin/open', [`x-apple.systempreferences:com.apple.preference.security?Privacy_${page}`], () => {});
 }

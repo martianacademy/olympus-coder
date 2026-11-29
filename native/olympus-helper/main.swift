@@ -8,6 +8,8 @@
 // connection ends. It opens no network port and runs no commands.
 import AppKit
 import ApplicationServices
+import ScreenCaptureKit
+import UniformTypeIdentifiers
 
 let PROTOCOL = 1
 
@@ -135,6 +137,14 @@ func walk(_ q: [String: Any]) -> [String: Any] {
   return ["nodes": nodes, "cut": cut, "ms": (CFAbsoluteTimeGetCurrent() - started) * 1000]
 }
 
+// Which window of the window server an element is: two windows can have the same place and size (tabs, full screen).
+typealias WindowNumber = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
+let windowNumber: WindowNumber? = {
+  guard let lib = dlopen("/System/Library/Frameworks/ApplicationServices.framework/Frameworks/HIServices.framework/HIServices", RTLD_NOW),
+        let f = dlsym(lib, "_AXUIElementGetWindow") else { return nil }
+  return unsafeBitCast(f, to: WindowNumber.self)
+}()
+
 // Windows on another Space are missing from AXWindows. The app still has them: ask for its elements by number.
 typealias RemoteToken = @convention(c) (CFData) -> Unmanaged<AXUIElement>?
 let remoteToken: RemoteToken? = {
@@ -173,25 +183,62 @@ func postKeys(_ pid: pid_t, _ events: [[String: Any]], gapMs: Int) {
   }
 }
 
-/** Mouse and wheel events for one process only; the pointer does not move. */
-func postMouse(_ pid: pid_t, _ events: [[String: Any]], gapMs: Int) {
-  let src = CGEventSource(stateID: .privateState)
-  func num(_ v: Any?) -> Double { (v as? NSNumber)?.doubleValue ?? 0 }
-  for ev in events {
+// An event posted to one process does not know its window. Field 51 is the window's number, and this sets the place in it
+// (from its top left, title bar included). Neither is public.
+typealias SetWindowLocation = @convention(c) (CGEvent, CGPoint) -> Void
+let setWindowLocation: SetWindowLocation? = {
+  guard let f = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGEventSetWindowLocation") else { return nil }
+  return unsafeBitCast(f, to: SetWindowLocation.self)
+}()
+
+/** Tells one app that it became active (or inactive), without changing which app is in front: its first click counts then. */
+func tellActive(_ pid: pid_t, _ win: Int, _ on: Bool) {
+  NSEvent.otherEvent(with: .appKitDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win, context: nil, subtype: on ? 1 : 2, data1: 0, data2: 0)?.cgEvent?.postToPid(pid)
+}
+func isFront(_ pid: pid_t) -> Bool { DispatchQueue.main.sync { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid } }
+
+/**
+ * Mouse and wheel events for one window of one process; the pointer does not move. With `active` the app is told that it is
+ * active, the window gets a click on `edge` (where nothing is) so that it is the app's front one, then come the events, and
+ * the app is told that it is inactive again: here and not in Olympus, so that it happens whatever Olympus does meanwhile.
+ * Not told to an app the user is in.
+ */
+func postMouse(_ pid: pid_t, _ q: [String: Any]) -> [String: Any] {
+  guard let setWindowLocation else { return ["error": "this macOS does not let events be placed in a window"] }
+  let win = q["win"] as? Int ?? 0, src = CGEventSource(stateID: .privateState)
+  func num(_ v: Any?) -> Double { let d = (v as? NSNumber)?.doubleValue ?? 0; return d.isFinite ? max(-100_000, min(100_000, d)) : 0 }
+  func post(_ ev: [String: Any]) {
     let at = CGPoint(x: num(ev["x"]), y: num(ev["y"]))
     let made: CGEvent?
     if ev["wheel"] as? Bool == true {
       made = CGEvent(scrollWheelEvent2Source: src, units: .pixel, wheelCount: 2, wheel1: Int32(num(ev["dy"])), wheel2: Int32(num(ev["dx"])), wheel3: 0)
       made?.location = at
     } else {
-      made = CGEvent(mouseEventSource: src, mouseType: CGEventType(rawValue: UInt32(num(ev["type"]))) ?? .mouseMoved, mouseCursorPosition: at, mouseButton: CGMouseButton(rawValue: UInt32(num(ev["button"]))) ?? .left)
+      made = CGEvent(mouseEventSource: src, mouseType: CGEventType(rawValue: UInt32(max(0, num(ev["type"])))) ?? .mouseMoved, mouseCursorPosition: at, mouseButton: .left)
       made?.setIntegerValueField(.mouseEventClickState, value: Int64(max(1, num(ev["clicks"]))))
     }
-    made?.flags = CGEventFlags(rawValue: UInt64(num(ev["flags"])))
-    for (f, v) in ev["fields"] as? [String: NSNumber] ?? [:] { if let n = UInt32(f), let field = CGEventField(rawValue: n) { made?.setIntegerValueField(field, value: v.int64Value) } }
-    made?.postToPid(pid)
-    if gapMs > 0 { usleep(useconds_t(gapMs * 1000)) }
+    guard let made, let place = ev["in"] as? [NSNumber], place.count == 2 else { return }
+    made.flags = CGEventFlags(rawValue: UInt64(clamping: ev["flags"] as? Int ?? 0))
+    for n in [51, 91, 92] as [UInt32] { if let f = CGEventField(rawValue: n) { made.setIntegerValueField(f, value: Int64(win)) } }
+    setWindowLocation(made, CGPoint(x: place[0].doubleValue, y: place[1].doubleValue))
+    made.postToPid(pid)
   }
+  let gap = useconds_t(max(0, min(100, q["gap"] as? Int ?? 12)) * 1000)
+  let told = q["active"] as? Bool == true && !isFront(pid)
+  if told {
+    tellActive(pid, win, true)
+    usleep(40_000)
+    if let edge = q["edge"] as? [String: Any] {
+      for type in [1, 2] { var e = edge; e["type"] = type; post(e); usleep(12_000) }
+      usleep(60_000)
+    }
+  }
+  for ev in q["events"] as? [[String: Any]] ?? [] { post(ev); if gap > 0 { usleep(gap) } }
+  if told {
+    usleep(70_000)
+    if !isFront(pid) { tellActive(pid, win, false) }
+  }
+  return ["ok": true, "told": told]
 }
 
 func onElement(_ q: [String: Any]) -> [String: Any] {
@@ -238,18 +285,94 @@ func onElement(_ q: [String: Any]) -> [String: Any] {
       return ["r": Int(r.rawValue), "value": encode(out, clip: clip)]
     }
   case "do": return el { e in ["r": Int(AXUIElementPerformAction(e, (q["action"] as? String ?? "") as CFString).rawValue)] }
-  case "at":
-    let p = (q["point"] as? [NSNumber] ?? []).map { $0.floatValue }
-    var out: AXUIElement?
-    guard p.count == 2 else { return ["error": "bad point"] }
-    let r = AXUIElementCopyElementAtPosition(AXUIElementCreateApplication(pid), p[0], p[1], &out)
-    return ["r": Int(r.rawValue), "h": out.map { table.number($0) } ?? 0]
+  case "windowOf":
+    return el { e in
+      var id: CGWindowID = 0
+      let r = windowNumber?(e, &id) ?? .failure
+      return ["r": Int(r.rawValue), "win": r == .success ? Int(id) : 0]
+    }
   case "walk": return walk(q)
   case "byNumber": return ["hs": elementsByNumber(pid, role: q["role"] as? String ?? "AXWindow", upTo: q["upTo"] as? Int ?? 1000, ms: q["ms"] as? Int ?? 400)]
   case "keys": postKeys(pid, q["events"] as? [[String: Any]] ?? [], gapMs: q["gap"] as? Int ?? 0); return ["ok": true]
-  case "mouse": postMouse(pid, q["events"] as? [[String: Any]] ?? [], gapMs: q["gap"] as? Int ?? 0); return ["ok": true]
   case "forget": table.forget(pid); return ["ok": true]
   default: return ["error": "unknown op"]
+  }
+}
+
+// ── A picture of one window (needs Screen Recording; also works for covered, hidden and minimised windows) ──
+
+/** The last whole pictures, to see whether a place still looks the same before it is clicked. */
+final class Pictures {
+  private let lock = NSLock()
+  private var kept: [(win: CGWindowID, shot: Int, img: CGImage)] = []
+  func keep(_ win: CGWindowID, _ shot: Int, _ img: CGImage) { lock.lock(); defer { lock.unlock() }; kept.removeAll { $0.win == win }; kept.append((win, shot, img)); if kept.count > 6 { kept.removeFirst() } }
+  func find(_ win: CGWindowID, _ shot: Int) -> CGImage? { lock.lock(); defer { lock.unlock() }; return kept.first { $0.win == win && $0.shot == shot }?.img }
+}
+let pictures = Pictures()
+
+/** How different two places look, 0...1: both as 24 x 24 grey points, where a small step does not count. */
+func difference(_ a: CGImage, _ b: CGImage, _ r: CGRect) -> Double {
+  let n = 24, step = 40
+  func grey(_ i: CGImage) -> [UInt8]? {
+    guard let part = i.cropping(to: r) else { return nil }
+    var px = [UInt8](repeating: 0, count: n * n)
+    let ok = px.withUnsafeMutableBytes { p -> Bool in
+      guard let c = CGContext(data: p.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return false }
+      c.interpolationQuality = .medium
+      c.draw(part, in: CGRect(x: 0, y: 0, width: n, height: n))
+      return true
+    }
+    return ok ? px : nil
+  }
+  guard a.width == b.width, a.height == b.height, let x = grey(a), let y = grey(b) else { return 1 }
+  return Double(zip(x, y).filter { abs(Int($0) - Int($1)) > step }.count) / Double(n * n)
+}
+
+func picture(_ q: [String: Any], _ reply: @escaping ([String: Any]) -> Void) {
+  guard #available(macOS 14.0, *) else { return reply(["error": "pictures of windows need macOS 14", "code": "old"]) }
+  let id = CGWindowID(clamping: q["win"] as? Int ?? 0), pid = pid_t(clamping: q["pid"] as? Int ?? 0), side = max(64, min(4000, (q["max"] as? NSNumber)?.doubleValue ?? 1568))
+  func rects(_ k: String) -> [CGRect] { (q[k] as? [[NSNumber]] ?? []).filter { $0.count == 4 }.map { CGRect(x: $0[0].doubleValue, y: $0[1].doubleValue, width: $0[2].doubleValue, height: $0[3].doubleValue) } }
+  func failed(_ e: Error?, _ what: String) { let n = e as NSError?; reply(["error": e?.localizedDescription ?? what, "code": n.map { "\($0.domain) \($0.code)" } ?? "none"]) }
+  SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: false) { content, err in
+    if content == nil { return failed(err, "no windows") }
+    // Only a window of the process that was asked for: the approval is for that app.
+    guard let w = content?.windows.first(where: { $0.windowID == id && $0.owningApplication?.processID == pid }) else { return failed(nil, "no such window") }
+    let filter = SCContentFilter(desktopIndependentWindow: w), c = SCStreamConfiguration()
+    var area = CGRect(origin: .zero, size: w.frame.size)
+    if let k = rects("crop").first { area = area.intersection(k) }
+    guard !area.isNull, area.width >= 1, area.height >= 1 else { return failed(nil, "nothing to show there") }
+    let scale = min(Double(filter.pointPixelScale), side / max(area.width, area.height))
+    if q["crop"] != nil { c.sourceRect = area }
+    c.width = max(1, Int(area.width * scale)); c.height = max(1, Int(area.height * scale))
+    c.showsCursor = false
+    c.ignoreShadowsSingleWindow = true
+    if #available(macOS 14.2, *) { c.includeChildWindows = false } // a sheet is a window of its own: x,y would be another one's
+    SCScreenshotManager.captureImage(contentFilter: filter, configuration: c) { img, e in
+      guard var img else { return failed(e, "no picture") }
+      // Compared with an earlier one: no picture is sent, only how different the place is.
+      if let shot = q["like"] as? Int, let r = rects("at").first {
+        guard let old = pictures.find(id, shot) else { return reply(["unknown": true]) }
+        return reply(["different": difference(old, img, CGRect(x: r.minX * scale, y: r.minY * scale, width: r.width * scale, height: r.height * scale)), "frame": [w.frame.minX, w.frame.minY, w.frame.width, w.frame.height]])
+      }
+      if let shot = q["keep"] as? Int { pictures.keep(id, shot, img) }
+      let masks = rects("mask")
+      if !masks.isEmpty, let g = CGContext(data: nil, width: img.width, height: img.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+        g.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
+        g.setFillColor(CGColor(gray: 0.5, alpha: 1))
+        for m in masks { g.fill(CGRect(x: (m.minX - area.minX) * scale, y: Double(img.height) - (m.maxY - area.minY) * scale, width: m.width * scale, height: m.height * scale)) }
+        if let done = g.makeImage() { img = done }
+      }
+      func data(_ t: UTType, _ o: [CFString: Any]) -> Data? {
+        let d = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(d, t.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, img, o as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? d as Data : nil
+      }
+      var kind = "png", bytes = data(.png, [:])
+      if (bytes?.count ?? 0) > 600_000 { kind = "jpg"; bytes = data(.jpeg, [kCGImageDestinationLossyCompressionQuality: 0.85]) }
+      guard let bytes else { return failed(nil, "no picture") }
+      reply(["kind": kind, "data": bytes.base64EncodedString(), "width": img.width, "height": img.height, "scale": scale, "frame": [w.frame.minX, w.frame.minY, w.frame.width, w.frame.height], "onscreen": w.isOnScreen])
+    }
   }
 }
 
@@ -297,6 +420,11 @@ func onMain(_ q: [String: Any], _ reply: @escaping ([String: Any]) -> Void) {
   case "locate":
     let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: q["bundle"] as? String ?? "")
     reply(["path": url?.path ?? ""])
+  case "screen":
+    var possible = false
+    if #available(macOS 14.0, *) { possible = true }
+    reply(["possible": possible, "allowed": q["ask"] as? Bool == true ? CGRequestScreenCaptureAccess() : CGPreflightScreenCaptureAccess()])
+  case "picture": picture(q, reply)
   case "bundleAt": reply(["bundle": Bundle(path: q["path"] as? String ?? "")?.bundleIdentifier ?? ""])
   case "quitApp": reply(["ok": NSRunningApplication(processIdentifier: pid)?.terminate() ?? false])
   case "hide": reply(["ok": NSRunningApplication(processIdentifier: pid)?.hide() ?? false])
@@ -347,19 +475,23 @@ func queue(_ pid: Int) -> DispatchQueue {
   queueFor[pid] = q
   return q
 }
-let mainOps: Set<String> = ["trusted", "apps", "front", "windows", "launch", "locate", "bundleAt", "quitApp", "hide", "unhide", "watch"]
+let mouseQueue = DispatchQueue(label: "mouse", qos: .userInitiated)
+let mainOps: Set<String> = ["trusted", "apps", "front", "windows", "launch", "locate", "screen", "picture", "bundleAt", "quitApp", "hide", "unhide", "watch"]
 func dispatch(_ q: [String: Any]) {
   let id = q["id"] as? Int ?? 0
   func reply(_ o: [String: Any]) { var r = o; r["id"] = id; send(r) }
   let op = q["op"] as? String ?? ""
-  if op == "quit" { reply(["ok": true]); DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { exit(0) }; return }
+  if op == "quit" { reply(["ok": true]); mouseQueue.async { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { exit(0) } }; return }
   if mainOps.contains(op) { DispatchQueue.main.async { onMain(q, reply) }; return }
   var pid = pid_t(q["pid"] as? Int ?? 0)
   if pid == 0, let n = q["h"] as? Int ?? (q["roots"] as? [Int])?.first, let e = table.element(n) { AXUIElementGetPid(e, &pid) }
+  func late() -> Bool { (q["until"] as? NSNumber).map { Date().timeIntervalSince1970 * 1000 > $0.doubleValue } ?? false }
+  // Behind nothing else: what Olympus checked just before is still true then.
+  if op == "mouse" { mouseQueue.async { reply(late() ? ["error": "too late"] : postMouse(pid, q)) }; return }
   // `aside`: an action that answers only when something closes again (an open menu) must not hold up the app's queue.
   (q["aside"] as? Bool == true ? DispatchQueue.global(qos: .userInitiated) : queue(Int(pid))).async {
     // Olympus has given up waiting for it: doing it now would do it a second time.
-    if let until = q["until"] as? NSNumber, Date().timeIntervalSince1970 * 1000 > until.doubleValue { return reply(["error": "too late"]) }
+    if late() { return reply(["error": "too late"]) }
     reply(onElement(q))
   }
 }
@@ -401,7 +533,7 @@ func serve() {
       }
     }
     close(c)
-    if known { exit(0) }
+    if known { mouseQueue.sync {}; exit(0) } // a click under way is finished, and its app told that it is inactive
   }
 }
 

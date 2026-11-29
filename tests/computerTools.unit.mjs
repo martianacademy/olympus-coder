@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const APP = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -38,7 +38,7 @@ const IDLE = { any: 60, click: 60, key: 60, modifier: 60, gesture: 60, wheel: 60
 const W = { trusted: true, locked: false, front: 900, idle: { ...IDLE }, log: [], sockets: new Set(), bases: [], apps: [], focusOk: true, takesKeys: true, takesValue: false, launched: [] };
 let el; // number → { a: attributes, kids: [], actions: [], on: {action: fn} }
 function reset() {
-  Object.assign(W, { trusted: true, locked: false, front: 900, idle: { ...IDLE }, log: [], focusOk: true, takesKeys: true, takesValue: false, launched: [], cursor: 14, keyAt: 0, frontWorks: true, gate: null });
+  Object.assign(W, { trusted: true, locked: false, front: 900, idle: { ...IDLE }, log: [], focusOk: true, takesKeys: true, takesValue: false, launched: [], cursor: 14, keyAt: 0, screen: true, hit: 0, onClick: null, small: null, different: 0, mouseError: '', numbers: { 11: 1 }, windows: [{ id: 1, pid: 500, layer: 0, onscreen: true, bounds: [100, 50, 400, 400] }], frontWorks: true, gate: null });
   W.apps = [
     { pid: 500, bundle: 'com.demo', name: 'Demo', path: '/Applications/Demo.app', policy: 0, active: false, hidden: true, ready: true },
     { pid: process.pid, bundle: 'com.github.Electron', name: 'Electron', path: '', policy: 0, active: false, hidden: false, ready: true },
@@ -47,7 +47,7 @@ function reset() {
   ];
   el = {
     10: { a: { AXRole: 'AXApplication' }, kids: [11, 30] },
-    11: { a: { AXRole: 'AXWindow', AXTitle: 'Demo' }, kids: [12, 13, 14, 15, 16, 17, 18, 20, 24] },
+    11: { a: { AXRole: 'AXWindow', AXTitle: 'Demo', AXPosition: { point: [100, 50] }, AXSize: { size: [400, 400] }, AXSubrole: 'AXStandardWindow', AXCloseButton: { h: 12 } }, kids: [12, 13, 14, 15, 16, 17, 18, 20, 24] },
     12: { a: { AXRole: 'AXButton', AXTitle: 'Add' }, kids: [], actions: ['AXPress'], on: { AXPress: () => (el[13].a.AXValue = `Count ${++n}`) } },
     13: { a: { AXRole: 'AXStaticText', AXValue: 'Count 0' }, kids: [] },
     14: { a: { AXRole: 'AXTextField', AXDescription: 'Name', AXValue: 'old' }, kids: [] },
@@ -79,14 +79,37 @@ function reset() {
 }
 let n = 0;
 const enc = (k, v) => (k === 'AXChildren' ? v.map((h) => ({ h })) : v ?? null);
-const attr = (h, k) => (k === 'AXChildren' ? enc(k, el[h].kids) : k === 'AXWindows' ? [{ h: 11 }, { h: 10 }] : k === 'AXFocusedWindow' ? { h: 10 } : k === 'AXMenuBar' ? { h: 30 } : k === 'AXFocusedUIElement' ? { h: W.cursor } : k === 'AXNumberOfCharacters' ? String(el[h].a.AXValue ?? '').length : k === 'AXParent' ? { h: Number(Object.keys(el).find((p) => el[p].kids.includes(h)) ?? 11) } : k === 'AXWindow' ? { h: 11 } : (el[h].a[k] ?? null));
+const attr = (h, k) => (k === 'AXFrame' ? (h === 11 ? { rect: W.windows[0]?.bounds ?? [0, 0, 1, 1] } : h === W.hit ? { rect: [W.windows[0].bounds[0] + 90, W.windows[0].bounds[1] + 140, 60, 30] } : { rect: [0, 0, 1, 1] }) : k === 'AXChildren' ? enc(k, el[h].kids) : k === 'AXWindows' ? [{ h: 11 }, { h: 10 }] : k === 'AXFocusedWindow' ? { h: 10 } : k === 'AXMenuBar' ? { h: 30 } : k === 'AXFocusedUIElement' ? { h: W.cursor } : k === 'AXNumberOfCharacters' ? String(el[h].a.AXValue ?? '').length : k === 'AXParent' ? { h: Number(Object.keys(el).find((p) => el[p].kids.includes(h)) ?? 11) } : k === 'AXWindow' ? { h: 11 } : (el[h].a[k] ?? null));
 const ops = {
   hello: (q) => (W.bases.push(q.base), { protocol: 1, pid: 1, trusted: W.trusted }),
   trusted: () => ({ trusted: W.trusted, locked: W.locked }),
   apps: () => ({ apps: W.apps }),
   app: (q) => ({ h: q.pid === 500 ? 10 : 9000 + q.pid }),
   front: () => ({ pid: W.front, name: '', idle: W.keyAt ? { ...W.idle, key: (Date.now() - W.keyAt) / 1000 } : W.idle, locked: W.locked }),
-  windows: () => ({ windows: [{ id: 1, layer: 0, onscreen: true, bounds: [0, 0, 400, 400] }] }),
+  windows: () => ({ windows: W.windows }),
+  screen: () => ({ possible: true, allowed: W.screen }),
+  picture: (q) => {
+    const frame = W.small?.() ?? W.windows.find((w) => w.id === q.win)?.bounds ?? [0, 0, 1, 1];
+    if (q.like !== undefined) return (W.log.push(`like ${q.win} ${q.like} ${q.at[0]}`), { different: W.different, frame });
+    W.log.push(`picture ${q.pid} ${q.win} ${JSON.stringify(q.crop ?? null)}${q.mask?.length ? ` mask ${JSON.stringify(q.mask)}` : ''}`);
+    return { kind: 'png', data: Buffer.from('PNG').toString('base64'), width: frame[2] * 2, height: frame[3] * 2, scale: 2, frame };
+  },
+  windowOf: (q) => {
+    let h = q.h;
+    for (let i = 0; i < 20 && W.numbers[h] === undefined; i++) h = Number(Object.keys(el).find((p) => el[p].kids.includes(h)) ?? -1);
+    return W.numbers[h] === undefined ? { r: -25201, win: 0 } : { r: 0, win: W.numbers[h] };
+  },
+  // One op, as in the helper: active, edge, events, inactive again unless the user is in it by then.
+  mouse: async (q) => {
+    const told = q.active && W.front !== q.pid;
+    const line = (e) => `mouse ${q.pid} ${e.wheel ? 'wheel' : e.type} win ${q.win} in ${e.in.map((v) => Math.round(v))} at ${e.x},${e.y}${e.clicks ? ` x${e.clicks}` : ''}${e.flags ? ` f${e.flags}` : ''}${e.wheel ? ` d${e.dx},${e.dy}` : ''}`;
+    if (told) W.log.push(`active ${q.pid} ${q.win}`);
+    if (told && q.edge) W.log.push(`edge ${q.edge.in}`);
+    for (const e of q.events) W.log.push(line(e));
+    W.onClick?.();
+    if (told && W.front !== q.pid) W.log.push(`inactive ${q.pid} ${q.win}`);
+    return W.mouseError ? { error: W.mouseError } : { ok: true, told };
+  },
   byNumber: () => ({ hs: [] }),
   watch: (q) => (W.log.push(`watch ${q.pids}`), { ok: true }),
   get: (q) => (el[q.h] ? { r: 0, values: q.names.map((k) => attr(q.h, k)) } : { r: -25202, values: [] }),
@@ -174,7 +197,7 @@ await test('off by default: no tools and every call says how to turn it on', asy
   assert.equal(await call('browser_tabs'), undefined, 'not its tool');
 });
 await test('on: 4 tools; a second opinion may only look', async () => {
-  assert.deepEqual(T.computerToolDefs().map((t) => t.name), ['app_list', 'app_open', 'app_read', 'app_act']);
+  assert.deepEqual(T.computerToolDefs().map((t) => t.name), ['app_list', 'app_open', 'app_read', 'app_act', 'app_mouse']);
   assert.deepEqual(T.computerToolDefs(true).map((t) => t.name), ['app_list', 'app_read']);
   await assert.rejects(call('app_act', { app: 'Demo', action: 'press', ref: 12 }, 's', true), /read-only/);
 });
@@ -489,6 +512,334 @@ await test('put back is only said when it worked', async () => {
   W.frontWorks = false;
   el[12].on.AXPress = () => { push({ ev: 'front', pid: 500, before: 900, name: 'Demo', watched: true, idle: { ...IDLE } }); };
   assert.match(await call('app_act', { app: 'demo', action: 'press', ref: 12 }), /came to the front\. Stop acting/);
+});
+const shown = () => { W.apps[0].hidden = false; };
+const shotNo = (out) => Number(/shot (\d+)/.exec(out)[1]);
+const photo = async (chat) => shotNo(await call('app_read', { app: 'demo', screenshot: true }, chat));
+const mouseLog = () => W.log.filter((l) => /^(mouse|active|inactive|edge)/.test(l));
+/** Escape closes it, unless `stuck`. */
+const menuOpens = (stuck = false) => {
+  W.windows.push({ id: 9, pid: 500, layer: 101, onscreen: true, bounds: [150, 90, 80, 90] });
+  const keys = ops.keys;
+  ops.keys = (q) => { if (!stuck && q.events.some((e) => e.code === 53)) W.windows = W.windows.filter((w) => w.id !== 9); return keys(q); };
+  return () => { ops.keys = keys; };
+};
+await test('picture: a file, its number and what x,y mean; asks for the permission when it is missing', async () => {
+  shown();
+  const out = await call('app_read', { app: 'demo', screenshot: true }, 'p1');
+  assert.match(out, /Screenshot: (.*app-shots\/app-\d+-[0-9a-f]+\.png)\nScreenshot size: 800x800 \(for app_mouse: shot \d+, x,y = its pixels\)/);
+  const file = /Screenshot: (\S+)/.exec(out)[1];
+  assert.equal(readFileSync(file, 'utf8'), 'PNG');
+  assert.equal(statSync(file).mode & 0o077, 0, 'only for the user');
+  assert.ok(out.includes('button "Add"'), 'the text too');
+  el[12].a.AXPosition = { point: [140, 90] };
+  el[12].a.AXSize = { size: [60, 20] };
+  const part = await call('app_read', { app: 'demo', ref: 12, screenshot: true }, 'p1');
+  assert.match(part, /only to look at/);
+  assert.ok(W.log.includes('picture 500 1 [[36,36,68,28]]'), W.log.join('\n'));
+  W.screen = false;
+  await assert.rejects(call('app_read', { app: 'demo', screenshot: true }, 'p1'), /Screen Recording permission.*Allow window pictures/s);
+  assert.ok((await call('app_read', { app: 'demo' }, 'p1')).includes('Add'), 'reading works without');
+});
+await test('picture: the window is found by its number (a tab with the same place is not it); a sheet has its own', async () => {
+  shown();
+  W.windows.unshift({ id: 77, pid: 500, layer: 0, onscreen: false, bounds: [100, 50, 400, 400] });
+  await photo('w1');
+  assert.ok(W.log.includes('picture 500 1 null') && !W.log.some((l) => l.startsWith('picture 500 77')));
+  el[70] = { a: { AXRole: 'AXSheet', AXTitle: 'Sure?', AXPosition: { point: [200, 78] }, AXSize: { size: [200, 100] } }, kids: [] };
+  el[11].kids.push(70);
+  W.numbers[70] = 5;
+  W.windows.push({ id: 5, pid: 500, layer: 0, onscreen: true, bounds: [200, 78, 200, 100] });
+  W.log = [];
+  const shot = await photo('w1');
+  assert.ok(W.log.includes('picture 500 5 null'), 'what is worked in is the sheet');
+  W.hit = 70;
+  await call('app_mouse', { app: 'demo', action: 'click', shot, x: 20, y: 20 }, 'w1');
+  assert.ok(W.log.includes('mouse 500 1 win 5 in 10,10 at 210,88'));
+});
+await test('picture: a password that "show password" made plain is painted over', async () => {
+  shown();
+  await call('app_read', { app: 'demo' }, 'pw');
+  Object.assign(el[15].a, { AXSubrole: null, AXPosition: { point: [120, 150] }, AXSize: { size: [100, 20] } });
+  await photo('pw');
+  assert.ok(W.log.some((l) => l.startsWith('picture') && l.includes('mask [[20,100,100,20]]')), W.log.filter((l) => l.startsWith('picture')).join());
+});
+await test('mouse: pixels become the place in the window; first click counts; a new picture each time', async () => {
+  shown();
+  let shot = await photo('m1');
+  W.log = [];
+  W.hit = 12;
+  const out = await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'm1');
+  assert.deepEqual(mouseLog(), ['active 500 1', 'edge 200,1', 'mouse 500 1 win 1 in 100,150 at 200,200', 'mouse 500 2 win 1 in 100,150 at 200,200', 'inactive 500 1']);
+  assert.ok(W.log.includes(`like 1 ${shot} 76,126,48,48`), 'compared with the picture first');
+  assert.match(out, /Clicked 200,300 \(button "Add"\)\./);
+  shot = shotNo(out);
+  W.log = [];
+  shot = shotNo(await call('app_mouse', { app: 'demo', action: 'doubleclick', shot, x: '200', y: '300', keys: 'Shift' }, 'm1'));
+  assert.deepEqual(W.log.filter((l) => /^mouse/.test(l)).map((l) => l.slice(10)), ['1 win 1 in 100,150 at 200,200 x1 f131072', '2 win 1 in 100,150 at 200,200 x1 f131072', '1 win 1 in 100,150 at 200,200 x2 f131072', '2 win 1 in 100,150 at 200,200 x2 f131072']);
+  W.log = [];
+  shot = shotNo(await call('app_mouse', { app: 'demo', action: 'wheel', shot, x: '200', y: '300', toX: '0', toY: '-120' }, 'm1'));
+  assert.deepEqual(mouseLog(), ['mouse 500 wheel win 1 in 100,150 at 200,200 d0,120'], 'the wheel needs no activation; numbers as text count too');
+  W.hit = 0;
+  el[19] = { a: { AXRole: 'AXSlider', AXTitle: 'Size' }, kids: [] };
+  el[11].kids.push(19);
+  W.hit = 19;
+  W.log = [];
+  await call('app_mouse', { app: 'demo', action: 'drag', shot, x: 200, y: 300, toX: 400, toY: 300 }, 'm1');
+  const d = W.log.filter((l) => /^mouse/.test(l));
+  assert.match(d[0], /1 win 1 in 100,150/);
+  assert.equal(d.filter((l) => / 6 win/.test(l)).length, 5);
+  assert.match(d.at(-1), /2 win 1 in 200,150/);
+});
+await test('mouse: only with the last picture of that chat, of which nothing has been done since', async () => {
+  shown();
+  W.hit = 12;
+  const go = (shot, chat = 'm2') => call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, chat);
+  await assert.rejects(call('app_mouse', { app: 'demo', action: 'click', x: 200, y: 300 }, 'm2'), /"shot" is required/);
+  await assert.rejects(go(1), /is old/);
+  const shot = await photo('m2');
+  await assert.rejects(go(shot, 'm3'), /is old/, 'another chat');
+  const two = await Promise.allSettled([go(shot), go(shot)]);
+  assert.deepEqual(two.map((r) => r.status), ['fulfilled', 'rejected'], 'two clicks from one picture');
+  assert.match(two[1].reason.message, /not the last picture/);
+  let s2 = await photo('m2');
+  await call('app_act', { app: 'demo', action: 'press', ref: 12 }, 'm2');
+  await assert.rejects(go(s2), /is old/, 'an action since');
+  s2 = await photo('m2');
+  await call('app_read', { app: 'demo' }, 'm4');
+  await call('app_act', { app: 'demo', action: 'press', ref: 12 }, 'm4');
+  await assert.rejects(go(s2), /is old/, 'an action of another chat since');
+  s2 = await photo('m2');
+  const pic = ops.picture;
+  ops.picture = (q) => (q.like === undefined ? { error: 'x', code: 'none' } : pic(q));
+  assert.match(await go(s2), /No new picture/);
+  ops.picture = pic;
+  await assert.rejects(go(s2), /is old/, 'the next picture failed');
+});
+await test('mouse: what looks different now is not clicked; a place that keeps moving is', async () => {
+  shown();
+  W.hit = 12;
+  W.different = 0.6;
+  let shot = await photo('lk');
+  W.log = [];
+  for (let i = 0; i < 2; i++) {
+    const e = await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'lk').then(() => null, (x) => x);
+    assert.match(e.message, /looks different now.*nothing was done.*Screenshot: /s);
+    shot = shotNo(e.message);
+  }
+  assert.deepEqual(mouseLog(), []);
+  await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'lk');
+  assert.equal(W.log.filter((l) => /^mouse/.test(l)).length, 2);
+});
+await test('mouse: refused outside, resized, minimized, gone, hidden, under a sheet, with Control or a right click', async () => {
+  shown();
+  W.hit = 12;
+  const shot = await photo('m5');
+  const go = (more) => call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300, ...more }, 'm5');
+  W.log = [];
+  await assert.rejects(go({ x: 900 }), /outside the picture/);
+  await assert.rejects(go({ keys: 'Ctrl' }), /right click/);
+  await assert.rejects(go({ action: 'rightclick' }), /Invalid action.*app_act select/);
+  await assert.rejects(go({ action: 'drag' }), /toX/);
+  await assert.rejects(go({ action: 'drag', toX: 300, toY: 300 }), /could start a drag with the user’s own pointer/, 'a button is not dragged');
+  await assert.rejects(go({ action: 'wheel', toX: 0, toY: 0 }), /how far/);
+  el[11].a.AXSize = { size: [500, 400] };
+  await assert.rejects(go(), /another size/);
+  el[11].a.AXSize = { size: [400, 400] };
+  el[11].a.AXMinimized = true;
+  await assert.rejects(go(), /minimized/);
+  el[11].a.AXMinimized = false;
+  W.numbers[11] = 8;
+  await assert.rejects(go(), /gone/, 'the element is another window now');
+  W.numbers[11] = 1;
+  el[70] = { a: { AXRole: 'AXSheet' }, kids: [] };
+  el[11].kids.push(70);
+  await assert.rejects(go(), /A sheet is open/);
+  el[11].kids = el[11].kids.filter((k) => k !== 70);
+  W.apps[0].hidden = true;
+  await assert.rejects(go(), /is hidden/);
+  W.apps[0].hidden = false;
+  assert.deepEqual(mouseLog(), [], 'nothing was sent');
+  el[11].a.AXPosition = { point: [300, 80] }; // moved: the place in it is the same
+  await go();
+  assert.ok(W.log.includes('mouse 500 1 win 1 in 100,150 at 400,230'));
+});
+await test('mouse: everything is looked at again after waiting for the user', async () => {
+  shown();
+  const shot = await photo('m6');
+  W.idle = { ...IDLE, key: 0.2 };
+  setTimeout(() => {
+    W.hit = 20; // a popup is there by then
+    W.idle = { ...IDLE };
+  }, 900);
+  W.log = [];
+  await assert.rejects(call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'm6'), /popup "Sex"/);
+  assert.deepEqual(mouseLog(), []);
+});
+await test('mouse: the first click goes to the edge of a titled window, else to an empty corner (and says so), else nowhere', async () => {
+  shown();
+  W.hit = 12;
+  el[11].a.AXCloseButton = null; // a titled window without a close button has a title bar too
+  await call('app_mouse', { app: 'demo', action: 'click', shot: await photo('ed'), x: 200, y: 300 }, 'ed');
+  assert.ok(W.log.includes('edge 200,1'));
+  el[11].a.AXSubrole = 'AXUnknown';
+  W.log = [];
+  assert.match(await call('app_mouse', { app: 'demo', action: 'click', shot: await photo('ed'), x: 200, y: 300 }, 'ed'), /empty bottom right corner came first/);
+  assert.ok(W.log.includes('edge 398,398'));
+  // Something is in that corner.
+  const walk = ops.walk;
+  ops.walk = (q) => { const r = walk(q); if (q.names.includes('AXFrame')) r.nodes = r.nodes.map((n) => (n[0] === 14 ? [n[0], n[1], n[2], n[3].map((v, i) => (i === n[3].length - 1 ? { rect: [480, 430, 30, 30] } : v))] : n)); return r; };
+  W.log = [];
+  assert.match(await call('app_mouse', { app: 'demo', action: 'click', shot: await photo('ed'), x: 200, y: 300 }, 'ed'), /can ignore clicks in the background/);
+  assert.ok(!W.log.some((l) => l.startsWith('edge')));
+  ops.walk = walk;
+});
+await test('mouse: never opens a menu of the system knowingly; one that opens anyway is closed, also late or after an error', async () => {
+  shown();
+  let shot = await photo('m7');
+  W.log = [];
+  W.hit = 20;
+  await assert.rejects(call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'm7'), /popup "Sex".*app_act select with ref 20/);
+  assert.deepEqual(mouseLog(), []);
+  assert.match(await call('app_act', { app: 'demo', action: 'select', ref: 20, text: 'Other' }, 'm7'), /Chose "Other"/, 'the ref is known now');
+  W.hit = 18; // a list: not known to be harmless, so wait until the user does not type
+  shot = await photo('m7');
+  W.idle = { ...IDLE, key: 0.2 };
+  setTimeout(() => (W.idle = { ...IDLE }), 900);
+  let end;
+  W.onClick = () => { end = menuOpens(); };
+  const t = Date.now();
+  const out = await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'm7');
+  end();
+  assert.ok(Date.now() - t > 850);
+  assert.match(out, /a menu opened and was closed/);
+  assert.ok(!W.windows.some((w) => w.layer === 101));
+  shot = shotNo(out);
+  W.hit = 12;
+  W.onClick = () => setTimeout(() => { end = menuOpens(); }, 420);
+  assert.match(await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'm7'), /a menu opened and was closed/, 'late');
+  end();
+  shot = await photo('m7');
+  W.onClick = () => { end = menuOpens(); };
+  W.mouseError = 'too late';
+  await assert.rejects(call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'm7'), /too late/);
+  end();
+  assert.ok(!W.windows.some((w) => w.layer === 101), 'after an error too');
+  W.mouseError = '';
+  shot = await photo('m7');
+  W.onClick = () => { end = menuOpens(true); };
+  assert.match(await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'm7'), /did not close.*press Escape/);
+  end();
+});
+await test('mouse: an app the user is in is never told that it became active or inactive', async () => {
+  shown();
+  let shot = await photo('m8');
+  W.hit = 12;
+  W.front = 500;
+  W.log = [];
+  shot = shotNo(await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'm8'));
+  assert.ok(!W.log.some((l) => /active/.test(l)));
+  W.front = 900;
+  W.onClick = () => (W.front = 500); // the user switches to it in that moment
+  W.log = [];
+  await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'm8');
+  assert.ok(W.log.includes('active 500 1') && !W.log.includes('inactive 500 1'));
+});
+await test('typing where only the picture shows the cursor: after a click (not a wheel), not over the user', async () => {
+  shown();
+  W.cursor = 11;
+  let shot = await photo('m9');
+  await assert.rejects(call('app_act', { app: 'demo', action: 'type', text: 'hi' }, 'm9'), /No text field has the cursor/);
+  W.hit = 12;
+  shot = await photo('m9');
+  shot = shotNo(await call('app_mouse', { app: 'demo', action: 'wheel', shot, x: 200, y: 300, toY: 10 }, 'm9'));
+  await assert.rejects(call('app_act', { app: 'demo', action: 'type', text: 'hi' }, 'm9'), /No text field has the cursor/);
+  shot = await photo('m9');
+  await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'm9');
+  assert.match(await call('app_act', { app: 'demo', action: 'type', text: 'hi' }, 'm9'), /Sent 2 characters/);
+  await assert.rejects(call('app_act', { app: 'demo', action: 'type', text: 'a\tb' }, 'm9'), /plain text/);
+  W.cursor = 15;
+  await assert.rejects(call('app_act', { app: 'demo', action: 'type', text: 'hi' }, 'm9'), /password field/);
+  W.cursor = 11;
+  const walk = ops.walk;
+  let n = 0;
+  ops.walk = (q) => { if (++n === 1) { W.front = 500; W.idle = { ...IDLE, key: 0.1, click: 0.1 }; } return walk(q); };
+  W.log = [];
+  await assert.rejects(call('app_act', { app: 'demo', action: 'type', text: 'hi' }, 'm9'), /working in Demo right now/);
+  ops.walk = walk;
+  assert.ok(!W.log.some((l) => l.startsWith('keys')));
+});
+await test('a page that cannot be read: no text, no letter key, no paste, by any way; Return and Escape yes', async () => {
+  shown();
+  const set = ops.set, app = ops.app, get = ops.get;
+  ops.set = (q) => (q.name === 'AXManualAccessibility' ? { r: 0 } : set(q)); // Chromium, no page in its tree
+  W.apps[0].pid = 503;
+  W.windows[0].pid = 503;
+  ops.app = (q) => (q.pid === 503 ? { h: 10 } : app(q));
+  // Another window of it can be read: that does not count.
+  el[61] = { a: { AXRole: 'AXWindow', AXTitle: 'Readable' }, kids: [62] };
+  el[62] = { a: { AXRole: 'AXWebArea' }, kids: [63] };
+  el[63] = { a: { AXRole: 'AXButton', AXTitle: 'x' }, kids: [] };
+  W.numbers[61] = 6;
+  ops.get = (q) => (q.h === 10 && q.names[0] === 'AXWindows' ? { r: 0, values: [[{ h: 11 }, { h: 61 }], { h: 11 }, { h: 11 }] } : q.h === 10 && q.names[0] === 'AXFocusedWindow' ? { r: 0, values: q.names.map(() => ({ h: 11 })) } : get(q));
+  W.cursor = 11;
+  W.hit = 12;
+  const shot = await photo('bl');
+  await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'bl');
+  W.log = [];
+  const act = (action, text) => call('app_act', { app: 'demo', action, text }, 'bl');
+  for (const [action, text] of [['type', 'pw'], ['append', 'pw'], ['key', 'p'], ['key', 'Shift+W'], ['key', 'Space'], ['key', 'Cmd+V'], ['menu', 'File > Paste']]) await assert.rejects(act(action, text), /cannot be read now/, `${action} ${text}`);
+  assert.ok(!W.log.some((l) => /^keys|PASTE/.test(l)), W.log.filter((l) => /^keys|PASTE/.test(l)).join());
+  for (const k of ['Return', 'Escape', 'Down']) await act('key', k);
+  assert.equal(W.log.filter((l) => l.startsWith('keys')).length, 3);
+  await assert.rejects(call('app_mouse', { app: 'demo', action: 'drag', shot: await photo('bl'), x: 200, y: 300, toX: 300, toY: 300 }, 'bl'), /web page does not take a drag/);
+  Object.assign(ops, { set, app, get });
+});
+await test('a helper that was replaced under its feet is started again, but never under another call', async () => {
+  shown();
+  const pic = ops.picture;
+  ops.picture = () => ({ error: 'L’utilisateur a refusé', code: 'com.apple.ScreenCaptureKit.SCStreamErrorDomain -3801' });
+  const n = W.bases.length;
+  let free;
+  const other = H.whileBusy(() => new Promise((r) => (free = r)));
+  await assert.rejects(call('app_read', { app: 'demo', screenshot: true }, 'up'), /being restarted/);
+  assert.equal(await H.screenAllowed(0, 0), true);
+  W.screen = false;
+  assert.equal(await H.screenAllowed(0, 0), false);
+  assert.equal(W.bases.length, n, 'not while another call runs');
+  W.screen = true;
+  free();
+  await other;
+  await assert.rejects(call('app_read', { app: 'demo', screenshot: true }, 'up'), /started again\. Repeat/);
+  ops.picture = pic;
+  const shot = await photo('up');
+  assert.equal(W.bases.length, n + 1);
+  H.stopHelper();
+  await sleep(50);
+  const get = ops.get;
+  ops.get = (q) => (q.h === 11 && q.names.includes('AXMinimized') ? { error: 'unknown element' } : get(q));
+  await assert.rejects(call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'up'), /started again since\. Take a new picture/);
+  ops.get = get;
+});
+await test('Mission Control (macOS shows windows small): the picture is taken again; none after some seconds; a click still goes to the real place', async () => {
+  shown();
+  let shots = 0;
+  W.small = () => (++shots <= 2 ? [700, 300, 150, 150] : null);
+  const shot = await photo('mc');
+  assert.equal(shots, 3, 'two small ones thrown away');
+  W.small = null;
+  const real = W.windows;
+  W.windows = real.map((w) => ({ ...w, bounds: [700, 300, 150, 150] }));
+  ops.picture = ((p) => (q) => ({ ...p(q), frame: real[0].bounds }))(ops.picture);
+  W.hit = 12;
+  const frame = ops.walk;
+  ops.walk = (q) => { W.windows[0].bounds = real[0].bounds; const r = frame(q); W.windows[0].bounds = [700, 300, 150, 150]; return r; };
+  W.log = [];
+  await call('app_mouse', { app: 'demo', action: 'click', shot, x: 200, y: 300 }, 'mc');
+  ops.walk = frame;
+  assert.ok(W.log.includes('mouse 500 1 win 1 in 100,150 at 200,200'), mouseLog().join('\n'));
+  ops.picture = () => ({ kind: 'png', data: '', width: 300, height: 300, scale: 2, frame: [700, 300, 150, 150] });
+  await assert.rejects(call('app_read', { app: 'demo', screenshot: true }, 'mc2'), /Mission Control/);
 });
 await test('a new helper never reuses the numbers of the old one', async () => {
   await call('app_read', { app: 'demo' });

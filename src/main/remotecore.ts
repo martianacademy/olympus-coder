@@ -61,6 +61,7 @@ export const DENIED = new Set([
   // The macOS permission question appears on the Mac.
   'computer.setUp',
   'computer.openSettings',
+  'computer.askScreen',
   'preview.openDefault',
   'preview.reveal',
   'preview.saveAs',

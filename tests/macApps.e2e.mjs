@@ -28,7 +28,7 @@ writeFileSync(join(sharedDir, 'projects.json'), '[]');
 const cdpPort = 19950 + Math.floor(Math.random() * 200);
 const bridgePort = 20250 + Math.floor(Math.random() * 200);
 const socketPath = join(scratch, 's');
-const helper = { trusted: false, prompted: 0 };
+const helper = { trusted: false, prompted: 0, screen: false, screenAsked: 0 };
 const apps = [
   { pid: 900, bundle: 'com.demo', name: 'Demo', path: '/Applications/Demo.app', policy: 0, active: false, hidden: false, ready: true },
   { pid: 901, bundle: 'com.olympuscoder.app', name: 'Olympus Coder', path: '', policy: 0, active: false, hidden: false, ready: true },
@@ -42,7 +42,8 @@ const fake = createServer((c) => {
       const q = JSON.parse(b.slice(0, i));
       b = b.slice(i + 1);
       if (q.op === 'trusted' && q.prompt) helper.prompted++;
-      const r = { hello: { protocol: 1, trusted: helper.trusted }, trusted: { trusted: helper.trusted, locked: false }, apps: { apps } }[q.op] ?? { error: 'no' };
+      if (q.op === 'screen' && q.ask) helper.screenAsked++;
+      const r = { hello: { protocol: 1, trusted: helper.trusted }, trusted: { trusted: helper.trusted, locked: false }, apps: { apps }, screen: { possible: true, allowed: helper.screen } }[q.op] ?? { error: 'no' };
       c.write(`${JSON.stringify({ id: q.id, ...r })}\n`);
     }
   });
@@ -60,7 +61,7 @@ env.OLYMPUS_TEST_OPEN = join(binDir, 'open');
 
 // The built app must know the stand-in, or a click here would open System Settings.
 const built = readFileSync(join(REPO, 'out/main/index.js'), 'utf8');
-assert.ok(built.includes('OLYMPUS_TEST_OPEN') && built.includes('OLYMPUS_HELPER_TEST_SOCKET') && built.includes('Privacy_Accessibility'), 'run `npx electron-vite build` first');
+assert.ok(built.includes('OLYMPUS_TEST_OPEN') && built.includes('OLYMPUS_HELPER_TEST_SOCKET') && built.includes('Privacy_') && built.includes('ScreenCapture'), 'run `npx electron-vite build` first');
 
 const child = spawn(
   ELECTRON_BIN,
@@ -181,6 +182,18 @@ try {
   helper.trusted = true;
   await waitFor(async () => /· On/.test(await state()), 'On', 8000);
   ok(!(await has('mac-apps-permission')), 'the card turns green by itself once the permission is there');
+  await waitFor(() => has('mac-apps-screen'), 'the offer of pictures');
+  ok(helper.screenAsked === 0, 'pictures are offered, macOS is not asked by itself');
+  await shot('pictures');
+  await click('mac-apps-screen-allow');
+  await waitFor(() => helper.screenAsked === 1, 'the macOS question');
+  ok(/Screen Recording/.test(await text('mac-apps-screen')) && opened().length === 1, 'asked once, says where; System Settings is not opened over it');
+  await click('mac-apps-screen-allow');
+  await waitFor(() => opened().length === 2, 'the settings page');
+  ok(/Privacy_ScreenCapture/.test(opened()[1]), 'a second press opens the Screen Recording page (macOS asks only once)');
+  helper.screen = true;
+  await waitFor(async () => !(await has('mac-apps-screen')), 'allowed', 12_000);
+  ok(true, 'the line goes away once it is allowed');
   await waitFor(() => cdp.eval(`document.querySelectorAll('[data-testid="mac-apps-allow"] option').length > 1`), 'running apps');
   const options = await cdp.eval(`[...document.querySelectorAll('[data-testid="mac-apps-allow"] option')].map((o) => o.textContent).join('|')`);
   ok(options.includes('Demo') && !options.includes('Olympus'), 'running apps can be added, never Olympus itself');

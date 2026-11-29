@@ -299,6 +299,7 @@ export const api = {
     status: () => call<ComputerStatus>('computer.status'),
     setUp: () => call<ComputerStatus>('computer.setUp'),
     openSettings: () => call<void>('computer.openSettings'),
+    askScreen: () => call<ComputerStatus>('computer.askScreen'),
     apps: () => call<ComputerApps['allow']>('computer.apps'),
   },
 

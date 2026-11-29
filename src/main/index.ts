@@ -9,7 +9,7 @@ import { cancelMaxEffort, effectiveMaxEffort, initMaxEffort, isMaxEffortRunning,
 import { cleanBrowserSites } from '@shared/browserSites';
 import { cleanComputerApps } from '@shared/computerApps';
 import { browserBridgeStatus, CHROME_STORE_URL, extensionFolderPath, openChromeExtensionsPage, openChromeStorePage, startBrowserBridge, stopBrowserBridge } from './browserBridge';
-import { computerStatus, openAccessibilitySettings, setUpComputer, stopHelper } from './computerHelper';
+import { askScreen, computerStatus, openPrivacySettings, setUpComputer, stopHelper } from './computerHelper';
 import { computerAppChoices } from './computerTools';
 import * as attachments from './attachments';
 import { readClipboardMessage, writeClipboard, type ClipboardPayload } from './clipboard';
@@ -715,7 +715,8 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
 
   'computer.status': () => computerStatus(Boolean(store.getSettings().computerApps?.enabled)),
   'computer.setUp': () => setUpComputer(),
-  'computer.openSettings': () => openAccessibilitySettings(),
+  'computer.openSettings': () => openPrivacySettings('Accessibility'),
+  'computer.askScreen': () => askScreen(),
   'computer.apps': () => computerAppChoices(),
 
   'tools.rules': (rules: Settings['toolRules']) => store.updateSettings({ toolRules: rules }),

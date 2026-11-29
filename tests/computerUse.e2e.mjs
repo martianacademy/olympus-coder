@@ -8,7 +8,7 @@ import { registerHooks } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const APP = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -72,6 +72,25 @@ swift('computerTarget.swift', join(bundle, 'Contents/MacOS/target'));
 writeFileSync(join(bundle, 'Contents/Info.plist'), '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.olympustest.target</string><key>CFBundleName</key><string>Olympus Target</string><key>CFBundleExecutable</key><string>target</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>');
 execFileSync('codesign', ['--force', '--sign', '-', bundle], { stdio: 'ignore' });
 swift('frontSampler.swift', join(TMP, 'sampler'));
+// A hand-drawn app: nothing for Accessibility. Shown, but below the desktop picture.
+const canvasApp = join(TMP, 'Canvas.app');
+mkdirSync(join(canvasApp, 'Contents/MacOS'), { recursive: true });
+swift('computerCanvas.swift', join(canvasApp, 'Contents/MacOS/canvas'));
+writeFileSync(join(canvasApp, 'Contents/Info.plist'), '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.olympustest.canvas</string><key>CFBundleName</key><string>Canvas</string><key>CFBundleExecutable</key><string>canvas</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>');
+execFileSync('codesign', ['--force', '--sign', '-', canvasApp], { stdio: 'ignore' });
+const canvasLog = join(TMP, 'canvas.log');
+execFileSync('open', ['-g', '-n', canvasApp, '--args', canvasLog]);
+const canvasEvents = () => (existsSync(canvasLog) ? readFileSync(canvasLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+/** A PNG's pixels (through sips to BMP). */
+function pixels(png) {
+  const bmp = join(TMP, 'p.bmp');
+  execFileSync('/usr/bin/sips', ['-s', 'format', 'bmp', png, '--out', bmp], { stdio: 'ignore' });
+  const b = readFileSync(bmp);
+  const [off, w, h0, bpp] = [b.readUInt32LE(10), b.readInt32LE(18), b.readInt32LE(22), b.readUInt16LE(28) / 8];
+  const h = Math.abs(h0);
+  const row = Math.ceil((w * bpp) / 4) * 4;
+  return { w, h, at: (x, y) => { const p = off + (h0 > 0 ? h - 1 - Math.round(y) : Math.round(y)) * row + Math.round(x) * bpp; return [b[p + 2], b[p + 1], b[p]]; } };
+}
 const electronEnv = { ...process.env };
 delete electronEnv.ELECTRON_RUN_AS_NODE;
 const electron = spawn(join(APP, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'), [join(APP, 'tests/fixtures/computerElectron.cjs'), `--user-data-dir=${join(TMP, 'eud')}`], { env: electronEnv, stdio: 'ignore' });
@@ -118,7 +137,7 @@ async function until(app, re, ms = 6000) {
     await sleep(250);
   }
 }
-let pass = 0, fail = 0;
+let pass = 0, fail = 0, skipped = 0;
 const failed = [];
 async function test(name, fn) {
   if (process.env.ONLY && !new RegExp(process.env.ONLY, 'i').test(name)) return;
@@ -236,8 +255,12 @@ try {
       await act(TARGET, 'collapse', { ref: ref(await read(TARGET), /"More"|disclosure/) });
       assert.ok(!/Inside more/.test(await read(TARGET)));
     });
+    // ── Electron: its page is there only while its window is on the Space the user is in ──
+    const page = await until(ELECTRON, /button "Add one"/, 15_000).then(() => true, () => false);
+    if (!page) console.log('    (the Electron page is hidden, the user is on another Space: its tests are SKIPPED)');
+    const electronTest = (name, fn) => (page ? test(name, fn) : void (skipped += 1));
     // ── Electron ──
-    await test('Electron: read, press, type, Return, checkbox, text area', async () => {
+    await electronTest('Electron: read, press, type, Return, checkbox, text area', async () => {
       let out = await until(ELECTRON, /button "Add one"/, 15_000);
       assert.ok(!out.includes('hunter2'));
       const n = Number(/Clicked (\d+)/.exec(out)[1]);
@@ -257,19 +280,19 @@ try {
       await act(ELECTRON, 'press', { ref: ref(await read(ELECTRON), /"Plain box"/) });
       await until(ELECTRON, /Box clicked/, 15_000);
     });
-    await test('Electron: a <select>', async () => {
+    await electronTest('Electron: a <select>', async () => {
       const out = await until(ELECTRON, /Fruit (Apple|Banana|Cherry)/, 15_000);
       const want = /Fruit Banana/.test(out) ? 'Cherry' : 'Banana';
       await act(ELECTRON, 'select', { ref: ref(out, /(popup|combo box|menu button) "Fruit"/), text: want });
       await until(ELECTRON, new RegExp(`Fruit ${want}`), 15_000);
     });
-    await test('Electron: rich text (contenteditable)', async () => {
+    await electronTest('Electron: rich text (contenteditable)', async () => {
       const out = await until(ELECTRON, /"Rich"/, 15_000);
       await act(ELECTRON, 'type', { ref: ref(out, /text (area|field) "Rich"/), text: 'Hello' });
       await until(ELECTRON, /Rich 5/, 15_000);
     });
     await test('no key reaches a password field that has the cursor (SwiftUI, Electron)', async () => {
-      for (const app of [TARGET, ELECTRON]) {
+      for (const app of page ? [TARGET, ELECTRON] : [TARGET]) {
         const out = await until(app, /password field/, 15_000);
         const r = ref(out, /password field "Secret"/);
         await H.callHelper('set', { pid: Number(app), h: r, name: 'AXFocused', value: true });
@@ -282,6 +305,113 @@ try {
         await act(app, 'type', { ref: ref(now, /text field "Your name"/), text: 'Ann' }); // elsewhere is fine again
       }
     });
+    // ── Pictures and mouse ──
+    const canMouse = (await H.callHelper('screen')).allowed;
+    if (!canMouse) console.log('    (no Screen Recording permission: pictures and mouse not run)');
+    const shotOf = (out) => { const [, file, w, h, shot] = /Screenshot: (\S+)\nScreenshot size: (\d+)x(\d+) \(for app_mouse: shot (\d+)/.exec(out); return { file, w: Number(w), h: Number(h), shot: Number(shot) }; };
+    if (canMouse) {
+      const CANVAS = String(canvasEvents().find((x) => x.k === 'ready').pid);
+      const near = (c, t) => c.every((v, i) => Math.abs(v - t[i]) < 90);
+      await test('picture of a covered hand-drawn window: right colours in the right place, and fresh', async () => {
+        const out = await read(CANVAS, { screenshot: true });
+        assert.match(out, /shows little through Accessibility|Screenshot:/);
+        const s = shotOf(out);
+        const k = s.w / 520;
+        const bar = s.h / k - 360;
+        const p = pixels(s.file);
+        for (const [i, c] of [[255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 0, 0]].entries()) assert.ok(near(p.at((80 + i * 110) * k, (bar + 100) * k), c), `square ${i}`);
+        let n = 0;
+        for (let b = 0; b < 8; b++) if (near(p.at((55 + b * 40) * k, (bar + 285) * k), [255, 0, 255])) n |= 1 << b;
+        const now = canvasEvents().filter((x) => x.k === 'tick').at(-1).n;
+        assert.ok((now - n + 256) % 256 <= 3, `drawn ${n}, now ${now}`);
+      });
+      await test('mouse in windows without a close button and without a title bar: single clicks count', async () => {
+        for (const style of ['--plain', '--borderless']) {
+          const log = join(TMP, `c${style}.log`);
+          execFileSync('open', ['-g', '-n', canvasApp, '--args', log, style]);
+          const events = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+          for (let i = 0; i < 40 && !events().some((e) => e.k === 'ready'); i++) await sleep(150);
+          await sleep(900);
+          const ready = events().find((e) => e.k === 'ready');
+          const s = shotOf(await read(String(ready.pid), { screenshot: true }));
+          const k = s.w / ready.bounds[2];
+          const bar = ready.bounds[3] - 360;
+          const at = { x: Math.round(100 * k), y: Math.round((bar + 180) * k) };
+          const downs = () => events().filter((e) => e.k === 'down').length;
+          let out = await call('app_mouse', { app: String(ready.pid), action: 'click', shot: s.shot, ...at });
+          assert.equal(/empty bottom right corner/.test(out), style === '--borderless', out);
+          const n = downs();
+          assert.equal(n, 1, `${style}: ${n} clicks arrived`);
+          await call('app_mouse', { app: String(ready.pid), action: 'click', shot: shotOf(out).shot, ...at });
+          assert.equal(downs(), 2, style);
+          process.kill(ready.pid, 'SIGKILL');
+        }
+      });
+      await test('mouse in a hand-drawn app: click, double click, drag, wheel, Shift, typing, each where it was aimed', async () => {
+        const s = shotOf(await read(CANVAS, { screenshot: true }));
+        const k = s.w / 520;
+        const bar = s.h / k - 360;
+        const px = (x, y) => ({ x: Math.round(x * k), y: Math.round((bar + y) * k) });
+        let shot = s.shot;
+        const got = async (more) => { const n = canvasEvents().length; const out = await call('app_mouse', { app: CANVAS, shot, ...more }); shot = shotOf(out).shot; await sleep(250); return { out, ev: canvasEvents().slice(n).filter((e) => e.k !== 'tick') }; };
+        const hit = (e, x, y) => e && Math.hypot(e.x - x, e.y - y) <= 2;
+        for (const [x, y] of [[30, 20], [480, 330], [260, 180]]) {
+          const { out, ev } = await got({ action: 'click', ...px(x, y) });
+          assert.deepEqual(ev.map((e) => e.k), ['ACTIVE', 'down', 'up', 'INACTIVE'], JSON.stringify(ev));
+          assert.ok(hit(ev.find((e) => e.k === 'down'), x, y) && /Screenshot: /.test(out));
+        }
+        assert.equal((await got({ action: 'doubleclick', ...px(100, 100) })).ev.filter((e) => e.k === 'down').map((e) => e.clicks).join(), '1,2');
+        const drag = (await got({ action: 'drag', ...px(50, 200), toX: px(250, 240).x, toY: px(250, 240).y })).ev;
+        assert.ok(drag.filter((e) => e.k === 'drag').length >= 3 && hit(drag.find((e) => e.k === 'up'), 250, 240), JSON.stringify(drag));
+        const wheel = (await got({ action: 'wheel', ...px(100, 100), toY: 60 })).ev.filter((e) => e.k === 'wheel');
+        assert.ok(wheel.length === 1 && wheel[0].dy === -60, JSON.stringify(wheel));
+        assert.ok((await got({ action: 'click', ...px(100, 100), keys: 'Shift' })).ev.find((e) => e.k === 'down').mods & 0x20000);
+        const n = canvasEvents().length;
+        await act(CANVAS, 'type', { text: 'Suru 1' });
+        await sleep(300);
+        assert.equal(canvasEvents().slice(n).filter((e) => e.k === 'keydown').map((e) => e.c).join(''), 'Suru 1');
+      });
+      await electronTest('mouse in Electron, at a button seen only in the picture', async () => {
+        const out = await until(ELECTRON, /button "Add one"/, 15_000);
+        const r = ref(out, /button "Add one"/);
+        const n = Number(/Clicked (\d+)/.exec(out)[1]);
+        await act(ELECTRON, 'scroll', { ref: r }); // earlier tests scrolled the page
+        const s = shotOf(await read(ELECTRON, { screenshot: true }));
+        const [p, z] = (await H.callHelper('get', { pid: Number(ELECTRON), h: r, names: ['AXPosition', 'AXSize'] })).values;
+        const el = (await H.callHelper('app', { pid: Number(ELECTRON) })).h;
+        const win = (await H.callHelper('get', { pid: Number(ELECTRON), h: el, names: ['AXWindows'] })).values[0].map((v) => v.h).find((h) => h !== el);
+        const [wp, wz] = (await H.callHelper('get', { pid: Number(ELECTRON), h: win, names: ['AXPosition', 'AXSize'] })).values;
+        const k = s.w / wz.size[0];
+        const said = await call('app_mouse', { app: ELECTRON, action: 'click', shot: s.shot, x: Math.round((p.point[0] + z.size[0] / 2 - wp.point[0]) * k), y: Math.round((p.point[1] + z.size[1] / 2 - wp.point[1]) * k) });
+        assert.match(said, /button "Add one"/);
+        await until(ELECTRON, new RegExp(`Clicked ${n + 1}`), 15_000);
+      });
+      await test('a sheet has its own picture and place; an old picture is refused', async () => {
+        let out = await read(TARGET, { screenshot: true });
+        const old = shotOf(out).shot;
+        await act(TARGET, 'press', { ref: ref(out, /button "Delete all"/) });
+        await assert.rejects(call('app_mouse', { app: TARGET, action: 'click', shot: old, x: 50, y: 50 }), /is old/);
+        out = await until(TARGET, /Delete everything\?/);
+        out = await read(TARGET, { screenshot: true });
+        const s = shotOf(out);
+        const get = async (h, names) => (await H.callHelper('get', { pid: Number(TARGET), h, names })).values;
+        const [[sp, sz], [p, z]] = [await get(ref(out, /sheet/), ['AXPosition', 'AXSize']), await get(ref(out, /button "Keep"/), ['AXPosition', 'AXSize'])];
+        const k = s.w / sz.size[0];
+        assert.ok(Math.abs(s.h / k - sz.size[1]) < 2, 'the picture is the sheet');
+        assert.match(await call('app_mouse', { app: TARGET, action: 'click', shot: s.shot, x: Math.round((p.point[0] + z.size[0] / 2 - sp.point[0]) * k), y: Math.round((p.point[1] + z.size[1] / 2 - sp.point[1]) * k) }), /button "Keep"/);
+        await until(TARGET, /Answer kept/);
+      });
+      await test('mouse: a dropdown is refused with how to choose instead', async () => {
+        const out = await read(TARGET, { screenshot: true });
+        const s = shotOf(out);
+        const r = ref(out, /popup/);
+        const get = async (h, names) => (await H.callHelper('get', { pid: Number(TARGET), h, names })).values;
+        const [p, z, w] = await get(r, ['AXPosition', 'AXSize', 'AXWindow']);
+        const [wp, wz] = await get(w.h, ['AXPosition', 'AXSize']);
+        const k = s.w / wz.size[0];
+        await assert.rejects(call('app_mouse', { app: TARGET, action: 'click', shot: s.shot, x: Math.round((p.point[0] + z.size[0] / 2 - wp.point[0]) * k), y: Math.round((p.point[1] + z.size[1] / 2 - wp.point[1]) * k) }), /opens a menu.*app_act select/);
+      });
+    }
     // ── Apple's apps, opened by the tool itself ──
     await test('Calculator: open hidden, 12 × 15 = 180, quit', async () => {
       if (usersOwn.has('Calculator')) return console.log('    (the user has it open: skipped)');
@@ -292,6 +422,11 @@ try {
         await act('Calculator', 'press', { ref: ref(out, k) });
       }
       await until('Calculator', /180/);
+      if (canMouse) {
+        const s = shotOf(await read('Calculator', { screenshot: true })); // it is hidden
+        assert.ok(s.w > 300 && s.h > 500);
+        await assert.rejects(call('app_mouse', { app: 'Calculator', action: 'click', shot: s.shot, x: 40, y: 400 }), /hidden/);
+      }
       assert.match(await act('Calculator', 'quit'), /quit/);
     });
     await test('Dictionary: open hidden, look a word up, quit', async () => {
@@ -316,7 +451,7 @@ try {
   }
   // Last: these make the app jump on purpose.
   const before = fronts.length;
-  const steals = () => fronts.slice(0, before).filter((f) => String(f.pid) === TARGET || String(f.pid) === ELECTRON || /calculator|dictionary|fontbook/i.test(f.name));
+  const steals = () => fronts.slice(0, before).filter((f) => f.name === 'com.olympustest.canvas' || String(f.pid) === TARGET || String(f.pid) === ELECTRON || /calculator|dictionary|fontbook/i.test(f.name));
   console.log(`\nfront app looked at ${samples} times; the apps under test were in front ${steals().length} times${steals().length ? `: ${JSON.stringify(steals())}` : ''}`);
   await test('no app under test came to the front', () => {
     assert.ok(samples > 400 && fronts.length > 0, 'the recorder ran');
@@ -334,7 +469,7 @@ try {
     else if (/\[ReleaseKeyFocus/.test(l) && thefts.length && !thefts.at(-1).ms) thefts.at(-1).ms = at(l) - thefts.at(-1).from;
   }
   const keys = log.filter((l) => /destinations for kCGSEventKeyDown/.test(l));
-  const lost = keys.filter((l) => new RegExp(`pid: (${TARGET}|${ELECTRON})\\b`).test(l));
+  const lost = keys.filter((l) => new RegExp(`pid: (${TARGET}|${ELECTRON}|${canvasEvents().find((x) => x.k === 'ready')?.pid ?? 0})\\b`).test(l));
   console.log(`keyboard taken ${thefts.length} times by any process (menus open: ${thefts.map((x) => x.ms).join(', ')} ms); the user pressed ${keys.length} keys, ${lost.length} went to the apps under test`);
   await test('no key of the user went to an app under test', () => assert.equal(lost.length, 0));
   const menus = visible.filter((v) => v.layer === 101 && String(v.pid) === TARGET);
@@ -360,12 +495,12 @@ try {
 } finally {
   recorder.kill('SIGKILL');
   electron.kill('SIGKILL');
-  try { execFileSync('pkill', ['-9', '-f', `${bundle}/Contents/MacOS/target`]); } catch { /* gone */ }
+  for (const b of [`${bundle}/Contents/MacOS/target`, `${canvasApp}/Contents/MacOS/canvas`]) try { execFileSync('pkill', ['-9', '-f', b]); } catch { /* gone */ }
   // Only what this test opened itself (the user can have opened one meanwhile).
   for (const pid of opened) try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ }
   H.stopHelper();
   await sleep(500);
   if (existsSync(TMP)) rmSync(TMP, { recursive: true, force: true });
 }
-console.log(`\nComputer use: ${pass}/${pass + fail} passed.${failed.length ? ` Failed: ${failed.join('; ')}` : ''}`);
+console.log(`\nComputer use: ${pass}/${pass + fail} passed${skipped ? `, ${skipped} SKIPPED` : ''}.${failed.length ? ` Failed: ${failed.join('; ')}` : ''}`);
 process.exit(fail ? 1 : 0);

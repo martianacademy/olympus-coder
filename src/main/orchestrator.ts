@@ -970,7 +970,8 @@ async function callTool(threadId: string, name: string, args: any, closed: () =>
       case 'app_list':
       case 'app_open':
       case 'app_read':
-      case 'app_act': {
+      case 'app_act':
+      case 'app_mouse': {
         const appOut = await handleComputerTool(name, args, Boolean(t.secondOpinion), t.id, {
           ask: (req, signal, keep) => confirmUntilClosed(t.id, req, keep ? undefined : closed, signal),
           closed,

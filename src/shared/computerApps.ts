@@ -18,6 +18,10 @@ export interface ComputerStatus {
   running: boolean;
   /** The user gave the helper the Accessibility permission. Unknown while it is not running. */
   trusted?: boolean;
+  /** … and the Screen Recording permission, which only pictures of windows need. */
+  screen?: boolean;
+  /** This macOS can take pictures of windows at all (14 or newer). */
+  pictures?: boolean;
   error?: string;
 }
 

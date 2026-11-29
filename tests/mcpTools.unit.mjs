@@ -190,14 +190,14 @@ await test('sub-session workers expose terminal + timer tools without orchestrat
   }
 });
 
-await test('Mac apps: 4 app_* tools appear only with the setting (and on macOS), each under the Antigravity cutoff', () => {
+await test('Mac apps: 5 app_* tools appear only with the setting (and on macOS), each under the Antigravity cutoff', () => {
   const appTools = (th) => ORCH.toolsFor(th).filter((t) => t.name.startsWith('app_'));
   assert.equal(appTools(mainThread).length, 0, 'off by default');
   process.env.OLYMPUS_HELPER_TEST_SOCKET = '/nonexistent'; // also on Linux and Windows CI; nothing is called
   S.updateSettings({ computerApps: { enabled: true, mode: 'ask', allow: [] } });
   try {
     const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
-    const want = { app_list: ro, app_open: { ...ro, readOnlyHint: false }, app_read: ro, app_act: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } };
+    const want = { app_list: ro, app_open: { ...ro, readOnlyHint: false }, app_read: ro, app_act: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }, app_mouse: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true } };
     const tools = appTools(mainThread);
     assert.deepEqual(tools.map((t) => t.name), Object.keys(want));
     for (const tool of tools) {
