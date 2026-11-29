@@ -33,16 +33,31 @@ const ALLOWED_EXTENSION_IDS = new Set([OLYMPUS_EXTENSION_ID, OLYMPUS_STORE_EXTEN
 type Emit = <K extends keyof DeskEvents>(channel: K, payload: DeskEvents[K]) => void;
 
 interface PendingRpc {
+  conn: Conn;
   resolve: (value: any) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 
+/** One connected Chrome: a browser profile with the extension. Several can be connected at once. */
+interface Conn {
+  socket: Duplex;
+  extensionId: string;
+  version?: string;
+  /** Tells one Chrome profile from another (extension 0.4.0+); a reconnect of the same one replaces the old socket. */
+  instance?: string;
+  paused: boolean;
+  /** When the user last focused that browser (or it connected): the one used when nothing says which. */
+  lastUsed: number;
+}
+
 let emitFn: Emit = () => {};
 let server: Server | undefined;
 let boundPort = 0;
-let extSocket: Duplex | undefined;
-let extInfo: { extensionId?: string; version?: string; connectedAt?: number; paused?: boolean } = {};
+const conns = new Set<Conn>();
+/** Which Chrome a tab id, and which Chrome a chat, belongs to. */
+const tabOwner = new Map<number, Conn>();
+const sessionOwner = new Map<string, Conn>();
 let rpcSeq = 0;
 const pending = new Map<number, PendingRpc>();
 
@@ -73,12 +88,25 @@ function sendJson(socket: Duplex, obj: unknown) {
   socket.write(encodeWsFrame(Buffer.from(JSON.stringify(obj), 'utf8'), 0x1));
 }
 
-function rejectAllPending(reason: string) {
+function rejectPending(reason: string, conn?: Conn) {
   for (const [id, p] of pending) {
+    if (conn && p.conn !== conn) continue;
     clearTimeout(p.timer);
     p.reject(new Error(reason));
     pending.delete(id);
   }
+}
+
+const live = () => [...conns].filter((c) => !c.socket.destroyed);
+const latest = () => live().sort((a, b) => b.lastUsed - a.lastUsed)[0] as Conn | undefined;
+
+function pickConn(params: Record<string, unknown>): Conn | undefined {
+  const usable = (c: Conn | undefined) => (c && conns.has(c) && !c.socket.destroyed ? c : undefined);
+  return (
+    (typeof params.tabId === 'number' ? usable(tabOwner.get(params.tabId)) : undefined) ??
+    (typeof params.session === 'string' && params.session ? usable(sessionOwner.get(params.session)) : undefined) ??
+    latest()
+  );
 }
 
 /** Resolves the unpacked Chrome Extension folder (`extensions/olympus-chrome`) in both dev and packaged builds. */
@@ -93,13 +121,15 @@ export function extensionFolderPath(): string {
 }
 
 export function browserBridgeStatus(): BrowserBridgeStatus {
+  const conn = latest();
   return {
     running: Boolean(server && boundPort > 0),
     port: boundPort,
-    connected: Boolean(extSocket && !extSocket.destroyed),
-    paused: Boolean(extInfo.paused),
-    extensionId: extInfo.extensionId ?? OLYMPUS_EXTENSION_ID,
-    extensionVersion: extInfo.version,
+    connected: Boolean(conn),
+    paused: Boolean(conn?.paused),
+    extensionId: conn?.extensionId ?? OLYMPUS_EXTENSION_ID,
+    extensionVersion: conn?.version,
+    browsers: live().length,
     extensionPath: extensionFolderPath(),
   };
 }
@@ -108,7 +138,7 @@ function pushStatus() {
   emitFn('browser:status', browserBridgeStatus());
 }
 
-function handleMessage(raw: string) {
+function handleMessage(conn: Conn, raw: string) {
   let msg: any;
   try {
     msg = JSON.parse(raw);
@@ -116,21 +146,25 @@ function handleMessage(raw: string) {
     return;
   }
   if (msg?.type === 'hello') {
-    extInfo = {
-      ...extInfo,
-      version: typeof msg.version === 'string' ? msg.version : undefined,
-      paused: Boolean(msg.paused),
-      connectedAt: Date.now(),
-    };
+    conn.version = typeof msg.version === 'string' ? msg.version : undefined;
+    conn.paused = Boolean(msg.paused);
+    if (typeof msg.instance === 'string' && msg.instance) {
+      conn.instance = msg.instance.slice(0, 64);
+      for (const other of live()) if (other !== conn && other.instance === conn.instance) dropConn(other);
+    }
     pushStatus();
     return;
   }
   if (msg?.type === 'state') {
-    extInfo = { ...extInfo, paused: Boolean(msg.paused) };
+    conn.paused = Boolean(msg.paused);
     pushStatus();
     return;
   }
-  if (typeof msg?.id === 'number' && pending.has(msg.id)) {
+  if (msg?.type === 'focus') {
+    conn.lastUsed = Date.now();
+    return;
+  }
+  if (typeof msg?.id === 'number' && pending.get(msg.id)?.conn === conn) {
     const req = pending.get(msg.id)!;
     pending.delete(msg.id);
     clearTimeout(req.timer);
@@ -139,17 +173,31 @@ function handleMessage(raw: string) {
   }
 }
 
-function attachSocket(socket: Duplex, extensionId: string) {
-  if (extSocket && extSocket !== socket) {
-    try {
-      extSocket.write(encodeWsFrame(Buffer.alloc(0), 0x8));
-      extSocket.destroy();
-    } catch {
-      /* ignore */
-    }
+function forgetConn(conn: Conn) {
+  if (!conns.delete(conn)) return;
+  for (const [id, c] of tabOwner) if (c === conn) tabOwner.delete(id);
+  for (const [id, c] of sessionOwner) if (c === conn) sessionOwner.delete(id);
+  rejectPending('Olympus Chrome Extension disconnected.', conn);
+  pushStatus();
+}
+
+function dropConn(conn: Conn) {
+  try {
+    conn.socket.write(encodeWsFrame(Buffer.alloc(0), 0x8));
+    conn.socket.destroy();
+  } catch {
+    /* already gone */
   }
-  extSocket = socket;
-  extInfo = { extensionId, connectedAt: Date.now(), paused: false };
+  forgetConn(conn);
+}
+
+const MAX_BROWSERS = 8;
+
+function attachSocket(socket: Duplex, extensionId: string) {
+  const conn: Conn = { socket, extensionId, paused: false, lastUsed: Date.now() };
+  const oldest = live().sort((a, b) => a.lastUsed - b.lastUsed);
+  if (oldest.length >= MAX_BROWSERS) dropConn(oldest[0]);
+  conns.add(conn);
   pushStatus();
 
   let buf = Buffer.alloc(0);
@@ -208,22 +256,20 @@ function attachSocket(socket: Duplex, extensionId: string) {
         if (fin) {
           const text = Buffer.concat(fragChunks).toString('utf8');
           fragChunks = [];
-          handleMessage(text);
+          handleMessage(conn, text);
         }
       }
     }
   });
 
-  const cleanup = () => {
-    if (extSocket === socket) {
-      extSocket = undefined;
-      extInfo = {};
-      rejectAllPending('Olympus Chrome Extension disconnected.');
-      pushStatus();
-    }
-  };
+  const cleanup = () => forgetConn(conn);
   socket.on('close', cleanup);
   socket.on('error', cleanup);
+  // HTTP server sockets stay half open when the other side just hangs up; a Chrome that is gone must not stay listed.
+  socket.on('end', () => {
+    socket.destroy();
+    cleanup();
+  });
 }
 
 function handleUpgrade(req: IncomingMessage, socket: Duplex) {
@@ -287,13 +333,17 @@ export async function startBrowserBridge(emit: Emit, preferredPort = DEFAULT_POR
 }
 
 export function stopBrowserBridge(): void {
-  rejectAllPending('Olympus Coder is shutting down.');
-  if (extSocket) {
+  rejectPending('Olympus Coder is shutting down.');
+  for (const c of [...conns]) {
     try {
-      extSocket.destroy();
-    } catch {}
-    extSocket = undefined;
+      c.socket.destroy();
+    } catch {
+      /* already gone */
+    }
   }
+  conns.clear();
+  tabOwner.clear();
+  sessionOwner.clear();
   if (server) {
     try {
       server.close();
@@ -301,7 +351,6 @@ export function stopBrowserBridge(): void {
     server = undefined;
   }
   boundPort = 0;
-  extInfo = {};
 }
 
 const NEEDED_TOAST_EVERY_MS = 10 * 60_000;
@@ -327,17 +376,11 @@ export function openChromeExtensionsPage(): Promise<boolean> {
   return new Promise((resolve) => execFile(cmd, args, { timeout: 10_000 }, (err) => resolve(!err)));
 }
 
-/** Sends one RPC request to the connected Olympus Chrome Extension and awaits its response. */
-export function callBrowserExtension<T = any>(method: string, params: Record<string, unknown> = {}, timeoutMs = 20_000): Promise<T> {
-  if (!extSocket || extSocket.destroyed) {
-    notifyExtensionNeeded();
-    return Promise.reject(
-      new Error(
-        `The Olympus Chrome Extension is not installed or not connected, so the browser can't be used right now. Tell the user: Olympus Coder → Settings → Connectors → "Olympus Chrome Extension" has a 1-minute setup (chrome://extensions → Developer mode → Load unpacked → ${extensionFolderPath()}); it connects by itself.`,
-      ),
-    );
-  }
-  if (extInfo.paused) {
+const NOT_CONNECTED = () =>
+  `The Olympus Chrome Extension is not installed or not connected, so the browser can't be used right now. Tell the user: Olympus Coder → Settings → Connectors → "Olympus Chrome Extension" has a 1-minute setup (chrome://extensions → Developer mode → Load unpacked → ${extensionFolderPath()}); it connects by itself.`;
+
+function send<T>(conn: Conn, method: string, params: Record<string, unknown>, timeoutMs: number): Promise<T> {
+  if (conn.paused) {
     return Promise.reject(new Error('The user pressed Stop in Chrome. Stop using the browser and ask the user before continuing.'));
   }
   const id = ++rpcSeq;
@@ -346,8 +389,55 @@ export function callBrowserExtension<T = any>(method: string, params: Record<str
       pending.delete(id);
       reject(new Error(`Browser extension timed out after ${Math.round(timeoutMs / 1000)}s on "${method}".`));
     }, timeoutMs);
-    pending.set(id, { resolve, reject, timer });
-    sendJson(extSocket!, { id, method, params });
+    pending.set(id, { conn, resolve, reject, timer });
+    // v: what this app can do (2 = it has browser_dialog, so dialogs wait for the agent's answer)
+    sendJson(conn.socket, { id, method, params: { ...params, v: 2 } });
+  });
+}
+
+const ownTab = (id: unknown, conn: Conn) => {
+  if (typeof id !== 'number') return;
+  if (tabOwner.size > 2000) tabOwner.clear();
+  tabOwner.set(id, conn);
+};
+
+/** Version of the extension a call would go to, as numbers ("0.4.0" → [0, 4, 0]). */
+export function extensionAtLeast(wanted: string, params: Record<string, unknown> = {}): boolean {
+  const have = (pickConn(params)?.version ?? '0').split('.').map(Number);
+  const need = wanted.split('.').map(Number);
+  for (let i = 0; i < need.length; i++) if ((have[i] || 0) !== need[i]) return (have[i] || 0) > need[i];
+  return true;
+}
+
+/** Sends one RPC request to the Chrome it belongs to (by tab, then by chat, then the one used last) and awaits its answer. */
+export async function callBrowserExtension<T = any>(method: string, params: Record<string, unknown> = {}, timeoutMs = 20_000): Promise<T> {
+  const conn = pickConn(params);
+  if (!conn) {
+    notifyExtensionNeeded();
+    throw new Error(NOT_CONNECTED());
+  }
+  const res = await send<T>(conn, method, params, timeoutMs);
+  ownTab((res as any)?.id, conn);
+  if (typeof params.session === 'string' && params.session && method !== 'tabs') {
+    if (sessionOwner.size > 500) sessionOwner.clear();
+    sessionOwner.set(params.session, conn);
+  }
+  return res;
+}
+
+/** The tabs of every connected Chrome, the one used last first. */
+export async function listBrowserTabs<T extends { id: number }>(): Promise<T[][]> {
+  const all = live().sort((a, b) => b.lastUsed - a.lastUsed);
+  if (!all.length) {
+    notifyExtensionNeeded();
+    throw new Error(NOT_CONNECTED());
+  }
+  const lists = await Promise.allSettled(all.map((c) => send<{ tabs: T[] }>(c, 'tabs', {}, 10_000)));
+  if (lists.every((l) => l.status === 'rejected')) throw (lists[0] as PromiseRejectedResult).reason;
+  return lists.flatMap((l, i) => {
+    if (l.status === 'rejected') return [];
+    for (const t of l.value?.tabs ?? []) ownTab(t.id, all[i]);
+    return [l.value?.tabs ?? []];
   });
 }
 

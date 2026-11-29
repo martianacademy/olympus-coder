@@ -40,6 +40,7 @@ import { canManageSchedules, handleScheduleTool, scheduleToolDefs } from './sche
 import { agentToolDefs, canManageAgents, handleAgentTool } from './agentTools';
 import { canManageProjects, handleProjectTool, projectToolDefs } from './projectTools';
 import { browserToolDefs, handleBrowserTool } from './browserTools';
+import { confirmUntilClosed } from './elicitation';
 import { agySubagentSummary, discoverAgySubagents } from './agySubagents';
 import { claudeSubagentSummary, discoverClaudeSubagents } from './claudeSubagents';
 import { nativeSubagentSummary } from './nativeSubagents';
@@ -952,8 +953,15 @@ async function callTool(threadId: string, name: string, args: any, closed: () =>
       case 'browser_open':
       case 'browser_read':
       case 'browser_act':
+      case 'browser_mouse':
+      case 'browser_dialog':
+      case 'browser_upload':
+      case 'browser_handoff':
       case 'browser_close': {
-        const browserOut = await handleBrowserTool(name, args, Boolean(t.secondOpinion));
+        const browserOut = await handleBrowserTool(name, args, Boolean(t.secondOpinion), t.id, {
+          ask: (req, signal, keep) => confirmUntilClosed(t.id, req, keep ? undefined : closed, signal),
+          closed,
+        });
         if (browserOut === undefined) throw new ToolError(`Unknown tool ${name}.`);
         text = browserOut;
         break;

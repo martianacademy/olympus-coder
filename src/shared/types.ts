@@ -6,6 +6,7 @@ import type { QueuedPrompt, UserDelivery } from './promptQueue';
 import type { VoiceSettings } from './voice';
 import type { ModelTags } from './modelTags';
 import type { PanelContext, PanelTool } from './panels';
+import type { BrowserSites } from './browserSites';
 import type { MaxDeliberationItem, MaxEffortSettings } from './maxEffort';
 export type { ModelTags } from './modelTags';
 export type { MaxDeliberationItem, MaxEffortSettings, MaxRoundTrace } from './maxEffort';
@@ -672,6 +673,8 @@ export interface LearnedNote {
 
 export interface Settings {
   onboarded: boolean;
+  /** Websites agents may use in the user's Chrome (Settings → Connectors). Unset = all sites. */
+  browserSites?: BrowserSites;
   /** The one-time "set an app password" suggestion: hidden until a time ("Not now") or for good. */
   securityNudge?: { snoozedUntil?: number; never?: boolean };
   /** The phone app: off until turned on; listens on 127.0.0.1:port (or 0.0.0.0:port when `lan` is enabled). */
@@ -905,6 +908,8 @@ export interface BrowserBridgeStatus {
   extensionId?: string;
   extensionVersion?: string;
   extensionPath: string;
+  /** Connected Chromes (profiles with the extension). */
+  browsers?: number;
 }
 
 export interface DeskEvents {

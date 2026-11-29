@@ -2,7 +2,7 @@ import type { CatalogEntry, CatalogMethod, ConfirmRequest, DeskEvents, Thread } 
 import { allAgents, chatsUsingAgent, checkAgent } from './agents';
 import { addFromCatalog, listCatalog, planCatalogAdd } from './catalog';
 import { addCustomAgent, announceAgents, probeAcp, removeCustomAgent } from './customAgents';
-import { confirmInThread } from './elicitation';
+import { confirmUntilClosed } from './elicitation';
 import { ToolError } from './orchestratorAgents';
 import { findThread } from './store';
 
@@ -97,15 +97,7 @@ function text(v: unknown, what: string, max: number, required = true): string {
 const requester = (t: Thread) => allAgents().find((a) => a.id === t.agentId)?.name ?? 'The agent';
 
 /** Waits for the user's answer on a confirm card; an MCP request the agent dropped withdraws the card. */
-async function ask(t: Thread, req: ConfirmRequest, closed?: () => boolean): Promise<boolean> {
-  const ac = new AbortController();
-  const poll = closed ? setInterval(() => closed() && ac.abort(), 1000) : undefined;
-  try {
-    return await confirmInThread(t.id, req, ac.signal);
-  } finally {
-    if (poll) clearInterval(poll);
-  }
-}
+const ask = (t: Thread, req: ConfirmRequest, closed?: () => boolean) => confirmUntilClosed(t.id, req, closed);
 
 function usable(e: CatalogEntry): CatalogMethod[] {
   return e.methods.filter((m) => !e.blocked[m]);

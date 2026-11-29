@@ -5,6 +5,7 @@ import type { AgentDef, BrowserBridgeStatus, ConnectorView, ImportCandidate } fr
 import { api, onEvent } from '../../api';
 import { AgentLogo } from '../../logos';
 import { isRemoteBrowser } from '../../responsive';
+import { BrowserSitesSettings } from './BrowserSitesSettings';
 
 type Form = { id?: string; name: string; transport: 'stdio' | 'http'; command: string; args: string; env: string; url: string; headers: string; agents: 'all' | string[]; enabled: boolean; source?: string };
 const EMPTY: Form = { name: '', transport: 'stdio', command: '', args: '', env: '', url: '', headers: '', agents: 'all', enabled: true };
@@ -132,7 +133,7 @@ export function ConnectorsSettings({ agentDefs }: { agentDefs: AgentDef[] }) {
               <div className="row" style={{ gap: 6 }}>
                 <span style={{ fontWeight: 600 }}>Olympus Chrome Extension</span>
                 <span className="small" style={{ color: bridge.connected ? 'var(--success, #22c55e)' : 'var(--muted)', fontWeight: 600 }}>
-                  · {bridge.connected ? `Connected${bridge.extensionVersion ? ` · v${bridge.extensionVersion}` : ''}` : 'Not connected'}
+                  · {bridge.connected ? `Connected${bridge.extensionVersion ? ` · v${bridge.extensionVersion}` : ''}${(bridge.browsers ?? 1) > 1 ? ` · ${bridge.browsers} Chrome profiles` : ''}` : 'Not connected'}
                 </span>
               </div>
               <div className="small muted">
@@ -172,6 +173,7 @@ export function ConnectorsSettings({ agentDefs }: { agentDefs: AgentDef[] }) {
               Couldn’t open Chrome. Type <code>chrome://extensions</code> in Chrome’s address bar instead.
             </div>
           )}
+          <BrowserSitesSettings />
         </div>
       )}
 

@@ -5,7 +5,7 @@
  * and a floating bottom status pill with an instant Stop button.
  */
 (() => {
-  const VERSION = 5;
+  const VERSION = 6;
   const HOST_ID = 'olympus-coder-overlay-host';
   const existing = window.__olympusOverlay;
   // Keep a live overlay of this version. One left by an older or reloaded extension is replaced: its
@@ -25,6 +25,8 @@
   let highlightEl = null;
   let pillEl = null;
   let pillTextEl = null;
+  let titleEl = null;
+  let handoffText = '';
   let rippleHostEl = null;
 
   let curX = Math.round(window.innerWidth * 0.5);
@@ -191,6 +193,11 @@
     .oly-stop:hover { background: rgba(239, 68, 68, 0.92); border-color: rgba(239, 68, 68, 1); }
     .oly-stop:active { transform: scale(0.96); }
     .oly-stop i { width: 8px; height: 8px; border-radius: 2px; background: currentColor; display: block; }
+    .oly-done { display: none; background: #d97757; border-color: #d97757; padding: 7px 14px; }
+    .oly-done:hover { background: #e58a6b; border-color: #e58a6b; }
+    .oly-pill.handoff .oly-done { display: inline-flex; }
+    .oly-pill.handoff .wb-code { display: none; }
+    .oly-pill.handoff .oly-label { white-space: normal; color: #fff; }
     .oly-stop kbd {
       font-family: inherit;
       font-size: 10.5px;
@@ -255,7 +262,7 @@
     </svg>`;
     const textBox = document.createElement('span');
     textBox.className = 'oly-text';
-    const title = document.createElement('span');
+    const title = (titleEl = document.createElement('span'));
     title.className = 'oly-title';
     title.textContent = 'Olympus Coder';
     const titleRow = document.createElement('span');
@@ -279,17 +286,50 @@
     stopBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       e.preventDefault();
+      handoffText = '';
       hide();
       try {
         chrome.runtime.sendMessage({ type: 'pause-from-page' });
       } catch {}
     });
-    pillEl.append(mark, textBox, stopBtn);
+    const doneBtn = document.createElement('button');
+    doneBtn.className = 'oly-stop oly-done';
+    doneBtn.type = 'button';
+    doneBtn.textContent = 'Done';
+    doneBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      setHandoff('');
+      try {
+        chrome.runtime.sendMessage({ type: 'handoff-done' });
+      } catch {}
+    });
+    pillEl.append(mark, textBox, doneBtn, stopBtn);
 
     root.append(borderEl, highlightEl, rippleHostEl, cursorEl, pillEl);
     shadow.appendChild(root);
     (document.documentElement || document.body).appendChild(host);
     requestAnimationFrame(() => root.classList.add('visible'));
+    if (handoffText) setHandoff(handoffText);
+  }
+
+  /** While the agent's own click or key goes to the page, the card must not catch it (it once pressed its own Stop). */
+  function setPassThrough(on) {
+    if (pillEl) pillEl.style.pointerEvents = on ? 'none' : '';
+  }
+
+  /** Out of the picture for a screenshot: the card and glow are not part of the page. */
+  function conceal(on) {
+    if (host) host.style.visibility = on ? 'hidden' : '';
+  }
+
+  /** The agent waits for the user: the card shows what to do and a Done button. Empty text ends it. */
+  function setHandoff(text) {
+    handoffText = text || '';
+    ensureMounted();
+    pillEl.classList.toggle('handoff', Boolean(handoffText));
+    titleEl.textContent = handoffText ? 'Your turn' : 'Olympus Coder';
+    pillTextEl.textContent = handoffText || 'Agent is working…';
   }
 
   /** Kept for the service worker's call; the card draws the app's own animated mark instead of the PNG logo. */
@@ -299,7 +339,7 @@
 
   function setStatus(text) {
     ensureMounted();
-    if (!pillTextEl || !text || pillTextEl.textContent === text) return;
+    if (!pillTextEl || !text || handoffText || pillTextEl.textContent === text) return;
     pillTextEl.textContent = text;
     pillTextEl.classList.remove('swap');
     void pillTextEl.offsetWidth; // restart the fade-in
@@ -483,7 +523,7 @@
   }
 
   function hide() {
-    if (!host) return;
+    if (!host || handoffText) return;
     const root = shadow?.querySelector('.oly-root');
     if (root) root.classList.remove('visible');
     const toRemove = host;
@@ -511,5 +551,8 @@
     scrollDirection,
     hide,
     brand,
+    setPassThrough,
+    conceal,
+    setHandoff,
   };
 })();

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { AppState, AttachmentView, DeskEvents, MaxEffortSettings, ProcAction, Settings, UiMode, VerifyGateConfig } from '@shared/types';
 import * as agents from './agents';
 import { cancelMaxEffort, effectiveMaxEffort, initMaxEffort, isMaxEffortRunning, runMaxEffortTurn, updateThreadMaxEffort } from './maxEffort';
+import { cleanBrowserSites } from '@shared/browserSites';
 import { browserBridgeStatus, extensionFolderPath, openChromeExtensionsPage, startBrowserBridge, stopBrowserBridge } from './browserBridge';
 import * as attachments from './attachments';
 import { readClipboardMessage, writeClipboard, type ClipboardPayload } from './clipboard';
@@ -247,6 +248,7 @@ const projectOrThrow = (id: string) => {
 const handlers: Record<string, (...args: any[]) => unknown> = {
   'app.state': () => appState(),
   'settings.update': (patch: Partial<Settings>) => {
+    if (patch.browserSites) patch = { ...patch, browserSites: cleanBrowserSites(patch.browserSites) };
     const s = store.updateSettings(patch);
     if (patch.theme) nativeTheme.themeSource = s.theme.mode;
     if (patch.sharedRoot) {

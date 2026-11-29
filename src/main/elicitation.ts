@@ -134,6 +134,21 @@ export async function confirmInThread(threadId: string, confirm: ConfirmRequest,
   });
 }
 
+/** confirmInThread that also withdraws the card when the MCP request behind it was dropped (`closed`). */
+export async function confirmUntilClosed(threadId: string, req: ConfirmRequest, closed?: () => boolean, signal?: AbortSignal): Promise<boolean> {
+  const ac = new AbortController();
+  const onAbort = () => ac.abort();
+  if (signal?.aborted) ac.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  const poll = closed ? setInterval(() => closed() && ac.abort(), 1000) : undefined;
+  try {
+    return await confirmInThread(threadId, req, ac.signal);
+  } finally {
+    if (poll) clearInterval(poll);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+
 /** The user answered a question card. Throws (with a message for the card) when the answer is not valid. */
 export function answerElicitation(rt: ElicitRuntime, itemId: string, action: string, content?: Record<string, unknown> | null): void {
   const finish = rt.pendingElicits.get(itemId);

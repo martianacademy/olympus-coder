@@ -85,6 +85,10 @@ const EXPECTED_ANNOTATIONS = {
   browser_open: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   browser_read: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   browser_act: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  browser_mouse: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  browser_dialog: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  browser_upload: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  browser_handoff: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   browser_close: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
 };
 
@@ -122,9 +126,9 @@ const agyDeclarationBytes = (tool) =>
     'utf8',
   );
 
-await test(`all 29 MCP tools declare complete boolean 4-hint annotations, strict schemas, and fit <= ${AGY_TOOL_BYTES_CAP} bytes (Antigravity)`, () => {
+await test(`all 33 MCP tools declare complete boolean 4-hint annotations, strict schemas, and fit <= ${AGY_TOOL_BYTES_CAP} bytes (Antigravity)`, () => {
   const names = allTools.map((t) => t.name).sort();
-  assert.deepEqual(names, Object.keys(EXPECTED_ANNOTATIONS).sort(), 'exact 29 MCP tools registered');
+  assert.deepEqual(names, Object.keys(EXPECTED_ANNOTATIONS).sort(), 'exact 33 MCP tools registered');
   for (const tool of allTools) {
     assert.deepEqual(tool.annotations, EXPECTED_ANNOTATIONS[tool.name], `annotations for ${tool.name}`);
     for (const k of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) {
@@ -147,6 +151,10 @@ await test('second-opinion read-only threads hide mutating terminal, schedule, a
     'run_saved_command',
     'browser_open',
     'browser_act',
+    'browser_mouse',
+    'browser_dialog',
+    'browser_upload',
+    'browser_handoff',
     'browser_close',
     'remember_about_user',
     'list_schedules',
