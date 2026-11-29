@@ -30,28 +30,29 @@ You stay in control:
 Private by design:
 • Connects only to the Olympus Coder app on your own computer (127.0.0.1). No accounts, no analytics, no remote code
 • Never reads what you type into password, payment-card or one-time-code fields, and never types into password or card fields
-• Page text is marked as untrusted, so instructions written on a page are not followed
-• The agent never clicks OK in a confirm or "Leave page?" box, and never uploads a file, without your approval
+• Page text is marked as untrusted, and agents are told not to follow instructions written on a page
+• Every file upload needs your approval in the app. So does OK in a confirm, prompt or "Leave page?" box, except on pages on your own computer (localhost). An approval is void if the page changes meanwhile
 • Choose the sites agents may use: all, ask for each new one, or block
+• Agents do not type passwords or card numbers and do not solve CAPTCHAs; they hand such steps to you
 
-Requires the free Olympus Coder app: https://github.com/martianacademy/olympus-coder
+Requires the free Olympus Coder app (0.3.11 or newer for everything above; older versions can read, click and type): https://github.com/martianacademy/olympus-coder
 
 ## Single purpose
 Let the AI coding agents in the user's local Olympus Coder app see and operate the user's Chrome tabs on request, with visible feedback and a Stop control.
 
 ## Permission justifications
-- **tabs:** list the open tabs (title and URL) when the agent asks which pages are open, and open, switch, navigate or close the tab it works in.
+- **tabs:** list the open tabs (title and URL) when the agent asks which pages are open, open, navigate or close the tab it works in, and keep the user's own tab in front.
 - **tabGroups:** keep every tab the agent opens in one "Olympus Coder" group, so the user sees and closes them easily.
-- **scripting:** read the page's text and interactive elements, and show the in-page border, cursor and Stop pill in the tab the agent works in.
-- **debugger:** send real mouse and keyboard input (needed for React, canvas and shadow-DOM apps), collect that tab's console errors and failed requests, notice downloads and file pickers the agent's click started, and answer JavaScript dialogs so the page doesn't freeze. It attaches only to the tab the agent is using and detaches after 25 s of inactivity.
+- **scripting:** read the page's text and interactive elements (also in frames and web components), fill fields, put files the user approved into a file field, and show the in-page border, cursor and Stop pill in the tab the agent works in.
+- **debugger:** send real mouse and keyboard input (needed for React, canvas and shadow-DOM apps), collect that tab's console errors and failed requests, notice downloads and file pickers the agent's click started, and answer JavaScript dialogs so the page doesn't freeze. It attaches only to tabs the agent uses and detaches from them after 25 s without agent activity.
 - **storage:** remember the local port of the Olympus Coder app, a random ID for this Chrome profile, and which tab each chat works in.
 - **alarms:** reconnect to the app every 30 s after it is restarted.
 - **Host permission `<all_urls>`:** the user decides which site the agent works on, so it can be any site. `<all_urls>` is also what `chrome.tabs.captureVisibleTab` requires for screenshots. Pages are read only when the agent calls a tool.
 - **Remote code:** No. All code ships in the package.
 
 ## Data usage (dashboard checkboxes)
-- **Collected:** "Website content" (page text, screenshots) and "Web history" (URLs and titles of open tabs). It is read only when the user's agent calls a tool, and it is sent only to the Olympus Coder app on the same computer.
-- **Not collected:** personally identifiable info, health, financial or payment info (card fields are excluded), authentication info (password fields are excluded), personal communications, location, user activity tracking.
+- **Collected:** "Website content" (page text, screenshots, PDFs the tab shows), "Web history" (URLs and titles of open tabs) and "User activity" (failed network requests and console messages of the tab the agent works in). It is read only when the user's agent calls a tool, and it is sent only to the Olympus Coder app on the same computer.
+- **Not collected:** personally identifiable info, health, financial or payment info (card fields are excluded), authentication info (password fields are excluded), personal communications, location.
 - **Certify:**
   - data is not sold to third parties;
   - it is not used or transferred for purposes unrelated to the single purpose;
@@ -62,11 +63,11 @@ Let the AI coding agents in the user's local Olympus Coder app see and operate t
 - **Screenshots, 1280×800:**
   - `screenshot-1-working.png`: the agent working on a page, with the edge glow, cursor and status card.
   - `screenshot-2-control.png`: Stop, dialogs, toolbar dot and tab group.
-  - `screenshot-3-private.png`: privacy points and the Settings setup card.
+  - `screenshot-3-private.png`: privacy points and the Settings setup card. The card shows the "Load unpacked" steps, which Store users don't need: do not upload it until it has a new picture.
 - **Small promo tile 440×280:** `promo-tile-440x280.png`.
 
 ## Before publishing
-1. `npm run package:chrome-ext`, then upload `dist/olympus-chrome-extension-<version>.zip`.
-2. Copy the new item ID from the dashboard, add it to `ALLOWED_EXTENSION_IDS` in `src/main/browserBridge.ts`, and release the app.
-3. Change Settings → Connectors to point at the Store listing.
-4. Only after that app release is out, publish the listing.
+1. Release the app the update needs first (Store installs update by themselves, so the new extension must also work with the app before it; check both mixes).
+2. `npm run package:chrome-ext` from the released tag, then upload `dist/olympus-chrome-extension-<version>.zip`.
+3. Paste the description and the changed permission justifications from this file; replace screenshots whose text is out of date.
+4. The item is public: https://chromewebstore.google.com/detail/pnnfodplajfpoicpheoalahclkfoopnl
