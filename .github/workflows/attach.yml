@@ -1,0 +1,57 @@
+# Adds the installers of a finished "Build installers" run to a DRAFT release, inside GitHub: nothing has to be
+# downloaded and uploaded again by hand. Run after the smoke test:
+#   gh workflow run attach.yml -f run_id=<build run id> -f tag=v1.2.3
+name: Attach installers to a draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run id of the "Build installers" workflow'
+        required: true
+      tag:
+        description: 'Tag of the draft release, e.g. v1.2.3'
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN: ${{ inputs.run_id }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the run and the release
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$RUN" =~ ^[0-9]+$ ]] || { echo "bad input"; exit 1; }
+          [ "$(gh release view "$TAG" -R "$REPO" --json isDraft -q .isDraft)" = true ] || { echo "$TAG is not a draft"; exit 1; }
+          [ "$(gh run view "$RUN" -R "$REPO" --json conclusion -q .conclusion)" = success ] || { echo "run $RUN did not succeed"; exit 1; }
+          [ "$(gh run view "$RUN" -R "$REPO" --json headSha -q .headSha)" = "$(gh api "repos/$REPO/commits/$TAG" -q .sha)" ] || { echo "run $RUN was not built from $TAG"; exit 1; }
+      - name: Attach Windows, Linux and Intel-Mac installers and their checksums
+        run: |
+          set -euo pipefail
+          V=${TAG#v}
+          mkdir out
+          for n in macos-15-intel windows-latest ubuntu-latest; do
+            gh run download "$RUN" -R "$REPO" -n "olympus-coder-$n" -D "art/$n"
+          done
+          pick() { # folder, file name: exactly one match
+            local f; f=$(find "art/$1" -type f -name "$2"); [ -f "$f" ] || { echo "missing $2"; exit 1; }
+            cp "$f" "out/$(basename "$f" | tr ' ' '.')"
+          }
+          pick macos-15-intel "Olympus Coder-$V.dmg"
+          pick macos-15-intel "Olympus Coder-$V-mac.zip"
+          pick windows-latest "Olympus Coder Setup $V.exe"
+          pick ubuntu-latest "Olympus Coder-$V.AppImage"
+          pick ubuntu-latest "olympus-coder_${V}_amd64.deb"
+          gh release download "$TAG" -R "$REPO" -p SHA256SUMS.txt -D sums
+          (cd out && sha256sum *) > sums/new.txt
+          cat sums/SHA256SUMS.txt sums/new.txt | sort -k2 -u > out/SHA256SUMS.txt
+          cat out/SHA256SUMS.txt
+          ls -l out
+          gh release upload "$TAG" -R "$REPO" --clobber out/*
