@@ -19,7 +19,7 @@ import { shortServerName, urlInArgs } from './mcpIconsCore';
 
 export const MCP_REMOTE = 'mcp-remote@0.16.7';
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
-import { INIT, probeEndpoint } from './mcpProbe';
+import { INIT, probeEndpoint, refusedLogin } from './mcpProbe';
 
 type Tools = { name: string; description?: string }[];
 export type ConnectResult = McpConnectResult;
@@ -113,6 +113,8 @@ function runOnce(v: { command: string; args: string[]; env: Record<string, strin
     proc.stderr.on('data', (d: Buffer) => {
       for (const line of d.toString().split('\n').filter(Boolean)) {
         stderr.push(line);
+        const refused = usesMcpRemote({ transport: 'stdio', args: v.args }) ? refusedLogin(line) : undefined;
+        if (refused) return done(new Error(refused));
         const url = /(https:\/\/\S+)/.exec(line)?.[1];
         if (url && /authori[sz]e|oauth|login|signin/i.test(url)) authUrl ??= url.replace(/[)>.,]+$/, '');
       }

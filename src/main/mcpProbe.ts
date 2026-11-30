@@ -25,3 +25,10 @@ export async function probeEndpoint(url: string): Promise<{ kind: 'open' | 'oaut
     return { kind: 'error', message: e?.name === 'TimeoutError' ? 'The server did not answer within 12 s.' : String(e?.message ?? e) };
   }
 }
+
+/** mcp-remote says on stderr that the login was refused, and then waits on for nothing. What to tell the user then. */
+export function refusedLogin(line: string): string | undefined {
+  const m = /\bAuthorization failed: (\S+)(?: - (.+))?$/.exec(line.trim());
+  if (!m) return undefined;
+  return `${m[1] === 'access_denied' ? 'The sign-in was refused in the browser' : `The sign-in failed: ${(m[2] ?? m[1]).slice(0, 200)}`}. Press Sign in to try again.`;
+}

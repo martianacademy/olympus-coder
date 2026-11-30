@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 
-const { probeEndpoint } = await import('../src/main/mcpProbe.ts');
+const { probeEndpoint, refusedLogin } = await import('../src/main/mcpProbe.ts');
 
 function serve(handler) {
   return new Promise((resolve) => {
@@ -75,5 +75,13 @@ await test('server error → error with the status', async () => {
   s.close();
 });
 
-console.log(`\n${pass}/4 passed`);
+await test('a login refused in the browser is seen in mcp-remote’s output', () => {
+  assert.match(refusedLogin('[38825] Authorization failed: access_denied - access_denied'), /^The sign-in was refused in the browser\./);
+  assert.match(refusedLogin('[1] Authorization failed: access_denied - The user said no\r'), /refused in the browser/);
+  assert.match(refusedLogin('[1] Authorization failed: invalid_scope - Unknown scope x'), /failed: Unknown scope x\./);
+  assert.match(refusedLogin('[1] Authorization failed: server_error'), /failed: server_error\./);
+  for (const l of ['[1] Authentication required. Waiting for authorization...', 'https://x.dev/authorize?error=Authorization', '[1] Authorization error: Error']) assert.equal(refusedLogin(l), undefined);
+});
+
+console.log(`\n${pass}/5 passed`);
 process.exit(0);
