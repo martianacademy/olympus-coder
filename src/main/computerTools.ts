@@ -263,11 +263,34 @@ const acted = new Map<number, number>();
 const steals: Steal[] = [];
 const lastPutBack = new Map<number, number>();
 const wasHidden = new Map<number, true>();
+/** Apps whose windows are all somewhere else (another Space, minimised): a swipe can bring them to the front. */
+const offSpace = new Set<number>();
 /** The last app in front that no agent is working in. */
 let userFront = 0;
 
-/** The user switches apps with a click, a key with ⌘/⌃ or a trackpad swipe. Plain typing elsewhere does not switch. */
-export const userSwitched = (i: Idle) => i.click < 0.7 || i.modifier < 1.2 || i.gesture < 0.8;
+/**
+ * The user switches apps with a click, a key with ⌘/⌃ or a trackpad swipe. Plain typing elsewhere does not switch.
+ * macOS has no counter for swipes: `gesture` is the time since ANY input (measured on macOS 26, 2026-11-30), so it only
+ * counts for an app that a swipe can bring.
+ */
+export const userSwitched = (i: Idle, bySwipe = false) => i.click < 0.7 || i.modifier < 1.2 || (bySwipe && i.gesture < 0.8);
+
+/** An app that an agent is starting hidden. Its pid is not known until macOS answers, but it can come to the front before. */
+interface Launch {
+  bundle: string;
+  path: string;
+  /** Running before: not the one that is started. */
+  known: Set<number>;
+  pid: number;
+  /** How often it was put back while it started. */
+  backs: number;
+  /** After that it is an app like any other. */
+  until: number;
+}
+const launches = new Set<Launch>();
+const startOf = (pid: number) => [...launches].find((l) => l.pid === pid && Date.now() < l.until);
+/** The user can hardly choose an app that has just started hidden; a click or ⌘C in their own app is no sign of it. */
+const MAX_BACKS = 3;
 
 async function putBack(pid: number, to: number): Promise<boolean> {
   const { h } = await callHelper<{ h: number }>('app', { pid: to });
@@ -284,11 +307,13 @@ async function putBack(pid: number, to: number): Promise<boolean> {
 /** It came to the front, and the user did not bring it there. */
 function cameToFront(pid: number, name: string, before: number): void {
   // Once per few seconds: if it comes back again, somebody wants it there.
-  const again = Date.now() - (lastPutBack.get(pid) ?? 0) < 5000;
-  const now = Date.now() - (acted.get(pid) ?? 0) < 1500;
+  const start = startOf(pid);
+  const again = start ? start.backs >= MAX_BACKS : Date.now() - (lastPutBack.get(pid) ?? 0) < 5000;
+  const now = Boolean(start) || Date.now() - (acted.get(pid) ?? 0) < 1500;
   const s: Steal = { pid, name, putBack: false };
   steals.push(s);
   if (again || !now || before <= 0 || before === pid) return;
+  if (start) start.backs++;
   lastPutBack.set(pid, Date.now());
   s.done = putBack(pid, before).then(
     (ok) => void (s.putBack = ok),
@@ -296,9 +321,28 @@ function cameToFront(pid: number, name: string, before: number): void {
   );
 }
 
+/** While it starts, the first time is always its own doing; later ones unless the user switched to it. */
+const byItself = (pid: number, idle: Idle) => startOf(pid)?.backs === 0 || !userSwitched(idle, offSpace.has(pid));
+
 function onFront(e: FrontEvent): void {
-  if (!working.has(e.pid)) userFront = e.pid;
-  else if (e.watched && !userSwitched(e.idle)) cameToFront(e.pid, e.name, userFront || e.before);
+  if (working.has(e.pid)) {
+    if ((e.watched || startOf(e.pid)) && byItself(e.pid, e.idle)) cameToFront(e.pid, e.name, userFront || e.before);
+  } else if ([...launches].some((l) => !l.pid && !l.known.has(e.pid))) void startedInFront(e);
+  else userFront = e.pid;
+}
+
+/** Something new is in front while an app is being started: that app, or one the user opened meanwhile? */
+async function startedInFront(e: FrontEvent): Promise<void> {
+  const f = await callHelper<{ pid: number; bundle: string }>('front').catch(() => null);
+  const l = f?.pid === e.pid && f.bundle ? [...launches].find((x) => !x.known.has(e.pid) && x.bundle === f.bundle && (!x.pid || x.pid === e.pid)) : undefined;
+  if (!l) {
+    if (f?.pid === e.pid && !working.has(e.pid)) userFront = e.pid;
+    return;
+  }
+  if (l.backs) return; // the answer of `launch` was faster
+  l.pid = e.pid;
+  wasHidden.set(e.pid, true);
+  cameToFront(e.pid, e.name, userFront || e.before);
 }
 
 async function watch(a: App, ms: number): Promise<void> {
@@ -311,15 +355,22 @@ async function watch(a: App, ms: number): Promise<void> {
   acted.set(a.pid, Date.now());
   if (a.hidden) wasHidden.set(a.pid, true);
   else wasHidden.delete(a.pid);
+  const w = a.hidden ? [] : (await callHelper<{ windows: { layer: number; onscreen: boolean }[] }>('windows', { pid: a.pid })).windows.filter((x) => x.layer === 0);
+  if (w.length && !w.some((x) => x.onscreen)) offSpace.add(a.pid);
+  else offSpace.delete(a.pid);
   clearTimeout(working.get(a.pid));
   const timer = setTimeout(() => {
     working.delete(a.pid);
-    if (computerToolsOn()) void callHelper('watch', { pids: [...working.keys()] }).catch(() => {});
+    offSpace.delete(a.pid);
+    if (computerToolsOn()) void watchAll().catch(() => {});
   }, ms);
   timer.unref?.();
   working.set(a.pid, timer);
-  if (fresh) await callHelper('watch', { pids: [...working.keys()] });
+  if (fresh) await watchAll();
 }
+
+/** The 5 ms look at the front app runs while the list is not empty; -1 (no app) keeps it running while one is being started. */
+const watchAll = () => callHelper('watch', { pids: [...working.keys(), ...(launches.size ? [-1] : [])] });
 
 async function stealNotes(pid: number): Promise<string[]> {
   const mine = steals.filter((s) => s.pid === pid);
@@ -1531,24 +1582,49 @@ async function openApp(args: any, session: string, ctx?: ToolCallContext): Promi
   const before = await runningApps(session);
   const running = before.find((a) => (named ? a.pid === named.pid && a.bundle === named.bundle : a.path === path || (id.bundle && a.bundle === id.bundle && a.path === path)));
   if (running && !file) return `${running.name} is already running (pid ${running.pid}). Read it with app_read.`;
+  // Watched from before it starts: many apps come to the front in their first half second.
+  const start: Launch | null = running ? null : { bundle: id.bundle, path, known: new Set(before.map((a) => a.pid)), pid: 0, backs: 0, until: Infinity };
+  setFrontListener(onFront);
   const front = await callHelper<{ pid: number }>('front');
-  const { app } = await callHelper<{ app: App }>('launch', { path, hidden: !running, files: file ? [realpathSync(file)] : [] }, 30_000);
-  const fresh = !before.some((a) => a.pid === app.pid);
-  const a: App = { ...app, name: clean(app.name), session, hidden: fresh || app.hidden };
-  if (fresh) openedBy.set(session, (openedBy.get(session) ?? new Set()).add(a.pid));
-  if (a.pid !== front.pid) {
-    await watch(a, 12_000);
-    // Some apps come to the front while they start, before there was anything to watch.
-    const now = await callHelper<{ pid: number; idle: Idle }>('front');
-    if (now.pid === a.pid && !userSwitched(now.idle)) cameToFront(a.pid, a.name, front.pid);
-  }
+  if (front.pid !== running?.pid && !working.has(front.pid)) userFront = front.pid;
+  let a: App;
   let lines: TreeLine[] = [];
-  for (let i = 0; i < 16; i++) {
-    await sleep(400);
-    if (ctx?.closed()) break;
-    acted.set(a.pid, Date.now());
-    lines = (await shoot(a).catch(() => null))?.lines ?? [];
-    if (lines.length > 2) break;
+  try {
+    if (start) {
+      launches.add(start);
+      await watchAll();
+    } else if (running && running.pid !== front.pid) await watch({ ...running, session }, 12_000);
+    const { app } = await callHelper<{ app: App }>('launch', { path, hidden: !running, files: file ? [realpathSync(file)] : [] }, 30_000);
+    // macOS answers with no process (pid -1) when the app has ended again by then.
+    if (!(app.pid > 0)) throw new Error(`${basename(path, '.app')} ended right after it was started.`);
+    const fresh = !before.some((x) => x.pid === app.pid);
+    a = { ...app, name: clean(app.name), session, hidden: fresh || app.hidden };
+    if (start && fresh) start.pid = a.pid;
+    else if (start) launches.delete(start);
+    if (fresh) openedBy.set(session, (openedBy.get(session) ?? new Set()).add(a.pid));
+    if (a.pid !== front.pid) {
+      await watch(a, 12_000);
+      // Put back already, or in front without an event (its bundle id was not known).
+      await Promise.all(steals.filter((s) => s.pid === a.pid).map((s) => s.done));
+      const now = await callHelper<{ pid: number; idle: Idle }>('front');
+      if (now.pid === a.pid && byItself(a.pid, now.idle)) cameToFront(a.pid, a.name, front.pid);
+    }
+    const least = Date.now() + 3000;
+    for (let i = 0; i < 16; i++) {
+      await sleep(400);
+      if (ctx?.closed()) break;
+      acted.set(a.pid, Date.now());
+      lines = (await shoot(a).catch(() => null))?.lines ?? [];
+      if (lines.length > 2) break;
+    }
+    if (start) start.until = Math.max(least, Date.now() + 500);
+  } finally {
+    const over = () => {
+      launches.delete(start!);
+      if (computerToolsOn()) void watchAll().catch(() => {});
+    };
+    if (start && start.until === Infinity) over();
+    else if (start) setTimeout(over, start.until - Date.now()).unref?.();
   }
   return [`Opened ${a.name} in the background (pid ${a.pid})${file ? ` with ${basename(file)}` : ''}.`, lines.length ? 'Read it with app_read.' : 'It shows no window yet. Read it in a moment, or use its menus (app_read with menu: true).', ...(await stealNotes(a.pid))].join('\n');
 }

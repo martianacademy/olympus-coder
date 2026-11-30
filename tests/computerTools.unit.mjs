@@ -85,7 +85,7 @@ const ops = {
   trusted: () => ({ trusted: W.trusted, locked: W.locked }),
   apps: () => ({ apps: W.apps }),
   app: (q) => ({ h: q.pid === 500 ? 10 : 9000 + q.pid }),
-  front: () => ({ pid: W.front, name: '', idle: W.keyAt ? { ...W.idle, key: (Date.now() - W.keyAt) / 1000 } : W.idle, locked: W.locked }),
+  front: () => ({ pid: W.front, name: '', bundle: W.apps.find((a) => a.pid === W.front)?.bundle ?? '', idle: W.keyAt ? { ...W.idle, key: (Date.now() - W.keyAt) / 1000 } : W.idle, locked: W.locked }),
   windows: () => ({ windows: W.windows }),
   screen: () => ({ possible: true, allowed: W.screen }),
   picture: (q) => {
@@ -117,7 +117,7 @@ const ops = {
   set: (q) => {
     W.log.push(`set ${q.h} ${q.name} ${JSON.stringify(q.value)}`);
     if (q.name === 'AXManualAccessibility') return { r: -25205 };
-    if (q.name === 'AXFrontmost') return { r: W.frontWorks ? 0 : -25202 };
+    if (q.name === 'AXFrontmost') { if (W.frontWorks) W.front = q.h - 9000; return { r: W.frontWorks ? 0 : -25202 }; }
     if (q.name === 'AXFocused') { if (W.focusOk) W.cursor = q.h; return { r: 0 }; }
     if (q.name === 'AXSelectedTextRange') { W.range = q.value.range; return { r: 0 }; }
     if (q.name === 'AXValue' && W.takesValue) { el[q.h].a.AXValue = q.value; return { r: 0 }; }
@@ -331,13 +331,109 @@ await test('an app that comes to the front by itself is put back, once', async (
   assert.ok(!W.log.some((l) => l.includes('AXFrontmost')), 'a second time within 5 s is left alone');
   assert.match(second, /Stop acting in it unless/);
 });
-await test('when the user switches to the app (click, ⌘, swipe) nothing is put back', async () => {
+await test('when the user switches to the app (click, ⌘, swipe to its Space) nothing is put back', async () => {
   await call('app_read', { app: 'demo' });
-  for (const k of ['click', 'modifier', 'gesture']) {
+  for (const k of ['click', 'modifier']) {
     el[12].on.AXPress = () => { push({ ev: 'front', pid: 500, before: 900, name: 'Demo', watched: true, idle: { ...IDLE, [k]: 0.1 } }); };
     const out = await call('app_act', { app: 'demo', action: 'press', ref: 12 });
     assert.ok(!W.log.some((l) => l.includes('AXFrontmost')) && !/front/.test(out), k);
   }
+  W.apps[0].hidden = false;
+  W.windows[0].onscreen = false;
+  el[12].on.AXPress = () => { push({ ev: 'front', pid: 500, before: 900, name: 'Demo', watched: true, idle: { ...IDLE, gesture: 0.1 } }); };
+  const out = await call('app_act', { app: 'demo', action: 'press', ref: 12 });
+  assert.ok(!W.log.some((l) => l.includes('AXFrontmost')) && !/front/.test(out), 'swipe');
+});
+// macOS has no counter for swipes: "gesture" is the time since any input, so it is always 0 while the user works.
+for (const [where, hidden] of [['hidden', true], ['on the user’s Space', false]]) {
+  await test(`an app (${where}) that comes to the front while the user types or moves the pointer is put back`, async () => {
+    await sleep(5100); // once per 5 s
+    W.apps[0].hidden = hidden;
+    await call('app_read', { app: 'demo' });
+    el[12].on.AXPress = () => { push({ ev: 'front', pid: 500, before: 900, name: 'Demo', watched: true, idle: { ...IDLE, any: 0.01, gesture: 0.01, key: 0.05 } }); };
+    assert.match(await call('app_act', { app: 'demo', action: 'press', ref: 12 }), /user’s app was put back/);
+    assert.ok(W.log.includes('set 9900 AXFrontmost true'));
+  });
+}
+
+// ── An app that takes the front while it starts (VS Code: 0.1 to 0.6 s) ──
+
+const ACTIVE = { any: 0.01, gesture: 0.01, key: 0.05, click: 0.3, modifier: 0.4, wheel: 60 }; // just clicked Allow, pressed ⌘C
+/** `jump(app)` runs while macOS starts it, before it answers. */
+function starting(pid, jump) {
+  const plain = ops.launch;
+  ops.launch = async (q) => {
+    ops.launch = plain;
+    W.launched.push(q);
+    const app = { pid, bundle: 'com.apple.calculator', name: 'Calculator', path: q.path, policy: 0, active: false, hidden: true, ready: true };
+    W.apps.push(app);
+    await jump?.(app);
+    return { app };
+  };
+}
+const front = (pid, idle = ACTIVE, watched = false) => { const before = W.front; W.front = pid; push({ ev: 'front', pid, before, name: 'x', watched, idle }); };
+const backs = () => W.log.filter((l) => l === 'set 9900 AXFrontmost true').length;
+await test('starting: put back at once, before macOS answers, though the user is busy', async () => {
+  W.idle = ACTIVE;
+  let early = -1;
+  starting(610, async () => { front(610); await sleep(250); early = backs(); });
+  const out = await call('app_open', { app: 'Calculator' }, 'st1');
+  assert.equal(early, 1, 'not only after the answer');
+  assert.ok(W.log.includes('hide 610') && W.log.some((l) => /^watch .*-1/.test(l)), 'hidden again; looked at from before the start');
+  assert.equal(W.front, 900);
+  assert.match(out, /came to the front by itself; the user’s app was put back/);
+  assert.equal((out.match(/Note:/g) ?? []).length, 1, 'said once');
+});
+await test('starting: in front without an event (no bundle id) is put back too', async () => {
+  W.idle = ACTIVE;
+  starting(611, () => { W.front = 611; });
+  assert.match(await call('app_open', { app: 'Calculator' }, 'st2'), /put back in front/);
+  assert.equal(backs(), 1);
+  assert.equal(W.front, 900);
+});
+await test('starting: a second jump is put back, a click of the user on it is not', async () => {
+  W.idle = { ...IDLE, gesture: 0.01, key: 0.05 };
+  starting(612, async () => { front(612, W.idle); await sleep(200); });
+  setTimeout(() => front(612, W.idle, true), 350);
+  await call('app_open', { app: 'Calculator' }, 'st3');
+  assert.equal(backs(), 2, 'it came again by itself');
+  front(612, { ...IDLE, click: 0.05 }, true);
+  await sleep(300);
+  assert.equal(backs(), 2, 'the user chose it');
+  assert.equal(W.front, 612);
+});
+await test('starting: another app the user opens meanwhile stays, and is the one to go back to', async () => {
+  starting(613, async () => {
+    W.apps.push({ pid: 950, bundle: 'com.user.other', name: 'Other', path: '', policy: 0, active: true, hidden: false, ready: true });
+    front(950);
+    await sleep(200);
+    assert.ok(!W.log.some((l) => l.includes('AXFrontmost')), 'left alone');
+    front(613);
+    await sleep(200);
+  });
+  await call('app_open', { app: 'Calculator' }, 'st4');
+  assert.ok(W.log.includes('set 9950 AXFrontmost true') && W.front === 950);
+});
+await test('starting: an app that ends at once is not said to be open', async () => {
+  starting(-1);
+  await assert.rejects(call('app_open', { app: 'Calculator' }, 'st0'), /Calculator ended right after it was started/);
+});
+await test('starting: at most 3 times, and a failed start leaves nothing watched', async () => {
+  const idle = { ...IDLE, gesture: 0.01 };
+  starting(614, async () => { for (let i = 0; i < 5; i++) { front(614, idle); await sleep(120); } });
+  await call('app_open', { app: 'Calculator' }, 'st5').catch(() => {});
+  assert.ok(backs() <= 3, String(backs()));
+  W.log = [];
+  W.front = 900;
+  ops.launch = ((plain) => () => { ops.launch = plain; return { error: 'could not open it' }; })(ops.launch);
+  W.apps = W.apps.filter((a) => a.pid !== 614);
+  await assert.rejects(call('app_open', { app: 'Calculator' }, 'st6'), /could not open it/);
+  const lastWatch = () => W.log.filter((l) => l.startsWith('watch')).at(-1) ?? '-1';
+  for (let i = 0; i < 45 && /-1/.test(lastWatch()); i++) await sleep(100); // the starts above count for 3 s
+  assert.ok(!/-1/.test(lastWatch()), 'the fast look at the front app ends');
+  front(777);
+  await sleep(100);
+  assert.equal(backs(), 0);
 });
 await test('open: asks first, starts hidden, and the chat may quit what it opened', async () => {
   settings({ mode: 'ask' });

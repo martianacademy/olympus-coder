@@ -119,6 +119,16 @@ recorder.stdout.on('data', (d) => {
   }
 });
 await sleep(1200);
+// A busy Mac takes longer than that until the test apps have their windows.
+for (const pid of [TARGET, ELECTRON].map(Number)) {
+  for (let i = 0; i < 80; i++) {
+    const { h } = await H.callHelper('app', { pid }).catch(() => ({ h: 0 }));
+    const ax = h ? await H.callHelper('get', { pid, h, names: ['AXWindows'] }).catch(() => null) : null;
+    if (ax?.values?.[0]?.some?.((w) => w.h !== h)) break;
+    if (i === 79) console.log(`(pid ${pid} has no window after 20 s)`);
+    await sleep(250);
+  }
+}
 
 const ref = (out, re) => {
   const line = out.split('\n').find((l) => re.test(l));
