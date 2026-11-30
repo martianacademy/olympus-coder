@@ -214,6 +214,34 @@ await test('Mac apps: 5 app_* tools appear only with the setting (and on macOS),
   }
 });
 
+await test('tools on demand: search_tools + call_tool appear only with the setting, each under the Antigravity cutoff', () => {
+  const onDemand = (th) => ORCH.toolsFor(th).filter((t) => t.name === 'search_tools' || t.name === 'call_tool');
+  assert.equal(onDemand(mainThread).length, 0, 'off by default');
+  S.updateSettings({ mcpOnDemand: true });
+  try {
+    for (const agent of ['antigravity', 'codex', 'qwen-code']) {
+      const th = S.createThread(proj.id, agent, { title: `On demand ${agent}` });
+      const tools = onDemand(th);
+      assert.deepEqual(tools.map((t) => t.name).sort(), ['call_tool', 'search_tools'], `${agent} gets both`);
+      for (const tool of tools) {
+        assert.equal(tool.inputSchema.additionalProperties, false, `${tool.name} closes extra args`);
+        for (const k of ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint']) assert.equal(typeof tool.annotations[k], 'boolean');
+        const bytes = agyDeclarationBytes(tool);
+        assert.ok(bytes <= AGY_TOOL_BYTES_CAP, `${tool.name} for ${agent} is ${bytes} bytes (> ${AGY_TOOL_BYTES_CAP})`);
+      }
+      // Gemini rejects an object parameter without properties: Antigravity passes the arguments as JSON text.
+      const args = tools.find((t) => t.name === 'call_tool').inputSchema.properties.arguments.type;
+      assert.equal(args, agent === 'antigravity' ? 'string' : 'object', `${agent} call_tool arguments type`);
+    }
+    // Claude Code and Copilot CLI have their own tool search: they keep the connectors and get neither tool.
+    for (const agent of ['claude', 'github-copilot-cli']) assert.equal(onDemand(S.createThread(proj.id, agent, { title: `Native ${agent}` })).length, 0, `${agent} uses its own tool search`);
+    const ro = S.createThread(proj.id, 'antigravity', { title: 'Second opinion 2', secondOpinion: true });
+    assert.equal(onDemand(ro).length, 0, 'a second-opinion chat stays read-only');
+  } finally {
+    S.updateSettings({ mcpOnDemand: false });
+  }
+});
+
 rmSync(TMP, { recursive: true, force: true });
 console.log(`\nMCP tools suite: ${pass}/${pass + fail} passed.`);
 process.exit(fail ? 1 : 0);

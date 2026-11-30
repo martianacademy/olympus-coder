@@ -706,6 +706,7 @@ export default function App() {
                       onDetach={api.panels.available() ? detachTool : undefined}
                       detachedTools={detachedPanels}
                       onThreadChanged={() => active && void openThread(active.id)}
+                      rawEvents={Boolean(settings?.rawEvents)}
                     />
                   </Suspense>
                 ) : (

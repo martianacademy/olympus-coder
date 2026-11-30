@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ConnectorDef, ConnectorView, ImportCandidate } from '@shared/types';
+import { toolsOnDemandFor } from '@shared/toolSearch';
 import { agentEnv, spawnable, which } from './env';
 import { bridgeEntry } from './orchestrator';
 import { getSecret, getSettings, setSecret, updateSettings } from './store';
@@ -13,7 +14,7 @@ import { getSecret, getSettings, setSecret, updateSettings } from './store';
  * Other tools' configs (~/.claude.json, ~/.codex/config.toml, ~/.gemini/settings.json) are only read, for import.
  */
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'server';
+export const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'server';
 const secretKey = (id: string, kind: 'env' | 'hdr', name: string) => `mcp:${id}:${kind}:${name}`;
 
 function view(d: ConnectorDef): ConnectorView {
@@ -58,9 +59,54 @@ export function saveConnector(input: ConnectorInput): ConnectorView[] {
     tools: old?.tools,
     testedAt: old?.testedAt,
     error: old?.error,
+    ...(old?.needsSignIn ? { needsSignIn: true } : {}),
   };
   updateSettings({ connectors: old ? all.map((c) => (c.id === id ? def : c)) : [...all, def] });
   return listConnectors();
+}
+
+/** One connector with its secret values (env, headers), or undefined. */
+export function viewConnector(id: string): ConnectorView | undefined {
+  const d = getSettings().connectors.find((c) => c.id === id);
+  return d ? view(d) : undefined;
+}
+
+/** The connector an agent knows by this server name (`slug(name)`, as acpServersFor names it). */
+export function connectorForServer(serverName: string): ConnectorView | undefined {
+  const d = getSettings().connectors.find((c) => slug(c.name) === serverName || c.id === serverName);
+  return d ? view(d) : undefined;
+}
+
+/** Stores what a check of the connector found: its tools (then it is signed in), or the error. */
+export function recordConnectorCheck(id: string, patch: { tools?: ConnectorDef['tools']; error?: string }): void {
+  updateSettings({
+    connectors: getSettings().connectors.map((c) => {
+      if (c.id !== id) return c;
+      const next: ConnectorDef = { ...c, tools: patch.tools ?? c.tools, error: patch.error, testedAt: Date.now() };
+      if (patch.tools?.length) delete next.needsSignIn;
+      return next;
+    }),
+  });
+}
+
+/** Holds a connector back from agents until its sign-in succeeds (see ConnectorDef.needsSignIn). */
+export function setConnectorNeedsSignIn(id: string, on: boolean): void {
+  updateSettings({
+    connectors: getSettings().connectors.map((c) => {
+      if (c.id !== id) return c;
+      const next = { ...c };
+      if (on) next.needsSignIn = true;
+      else delete next.needsSignIn;
+      return next;
+    }),
+  });
+}
+
+/** Connectors this agent would get but that still wait for their sign-in: their server names. */
+export function pendingSignInServers(agentId: string): string[] {
+  return getSettings()
+    .connectors.filter((d) => d.enabled && d.needsSignIn && (d.agents === 'all' || d.agents.includes(agentId)))
+    .map((d) => slug(d.name));
 }
 
 export function removeConnector(id: string): ConnectorView[] {
@@ -79,8 +125,12 @@ export function setConnectorEnabled(id: string, enabled: boolean): ConnectorView
 /** ACP `mcpServers` entries for one agent's session. */
 export function acpServersFor(agentId: string, caps: any): any[] {
   const out: any[] = [];
+  // Tools on demand: Olympus runs the connectors itself (mcpHub.ts) and agents reach them through search_tools.
+  if (toolsOnDemandFor(getSettings().mcpOnDemand, agentId)) return out;
   for (const d of getSettings().connectors) {
     if (!d.enabled || (d.agents !== 'all' && !d.agents.includes(agentId))) continue;
+    // Not signed in yet: an agent starting it would open the browser at every session start.
+    if (d.needsSignIn) continue;
     const v = view(d);
     const name = slug(d.name);
     if (d.transport === 'stdio' && d.command) {
@@ -96,7 +146,7 @@ export function acpServersFor(agentId: string, caps: any): any[] {
 // ------------------------------------------------------------------ test: initialize + tools/list
 
 type Tools = { name: string; description?: string }[];
-const INIT = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'olympus-coder', version: '1' } };
+export const INIT = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'olympus-coder', version: '1' } };
 
 function testStdio(v: ConnectorView): Promise<Tools> {
   return new Promise((resolve, reject) => {
@@ -142,12 +192,12 @@ function testStdio(v: ConnectorView): Promise<Tools> {
 }
 
 /** One Streamable-HTTP request: JSON or an SSE stream, returning the message with our id. */
-async function httpRpc(url: string, headers: Record<string, string>, msg: any, session?: string): Promise<{ reply?: any; session?: string }> {
+export async function httpRpc(url: string, headers: Record<string, string>, msg: any, session?: string, timeoutMs = 30_000): Promise<{ reply?: any; session?: string }> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(session ? { 'mcp-session-id': session } : {}), ...headers },
     body: JSON.stringify(msg),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   const sid = res.headers.get('mcp-session-id') ?? session;
   if (res.status === 202 || msg.id === undefined) return { session: sid };
@@ -191,10 +241,42 @@ export async function testConnector(id: string): Promise<ConnectorView[]> {
   return listConnectors();
 }
 
+/** Connector ids checked by checkUnknownConnectorTools in this run (a server that lists no tools is not re-run). */
+const autoChecked = new Map<string, Promise<void>>();
+
+/**
+ * Lists the tools of the connectors among `serverNames` that Olympus has none for yet (never tested, no error), once
+ * per connector per app run, so every agent's MCP card can count them (agents other than Claude Code report none).
+ * Skipped: connectors waiting for their sign-in, and mcp-remote ones (a check without a saved token opens the
+ * browser). Resolves true when it checked any.
+ */
+export async function checkUnknownConnectorTools(serverNames: readonly string[]): Promise<boolean> {
+  const todo = getSettings().connectors.filter(
+    (c) =>
+      c.enabled &&
+      serverNames.some((n) => n === c.id || n === slug(c.name)) &&
+      !c.tools?.length &&
+      !c.error &&
+      !c.needsSignIn &&
+      !(c.transport === 'stdio' && (c.args ?? []).some((a) => /^mcp-remote(@|$)/.test(a))),
+  );
+  const runs = todo.filter((c) => !autoChecked.has(c.id)).map((c) => {
+    const p = testConnector(c.id).then(
+      () => undefined,
+      () => undefined,
+    );
+    autoChecked.set(c.id, p);
+    return p;
+  });
+  if (!runs.length) return false;
+  await Promise.all(runs);
+  return true;
+}
+
 // ------------------------------------------------------------------ import from other tools (read-only)
 
 /** Just enough TOML for `[mcp_servers.<name>]` tables: strings, numbers, booleans, string arrays, inline tables. */
-function parseMcpToml(text: string): Record<string, any> {
+export function parseMcpToml(text: string): Record<string, any> {
   const servers: Record<string, any> = {};
   let target: Record<string, any> | null = null;
   const value = (raw: string): any => {

@@ -94,19 +94,60 @@ export type McpServerState = 'sent' | 'ready' | 'failed' | 'needs-auth' | 'cance
 
 export interface McpServerStatusView {
   name: string;
-  /** `olympus` = the app's own session tools; `connector` = Settings → Connectors. */
-  source: 'olympus' | 'connector';
+  /**
+   * `olympus` = the app's own session tools; `connector` = Settings → Connectors; `agent` = from the agent's own
+   * setup (Claude Code: its plugins, claude.ai connectors and ~/.claude.json), reported by the agent itself.
+   */
+  source: 'olympus' | 'connector' | 'agent';
   transport: 'stdio' | 'http' | 'sse' | 'acp';
   state: McpServerState;
   /** Why, in the agent's or the app's words (never contains secrets: built from names and agent messages). */
   reason?: string;
+  /** Tools this server gave the session, when the agent reported its tool list (Claude Code `system/init`). */
+  tools?: number;
+  /** Their names (without the agent's `mcp__<server>__` prefix), when reported. */
+  toolNames?: string[];
+  /** The user turned it on or off from Olympus in this session; the agent's next report confirms it. */
+  toggled?: 'on' | 'off';
+  /** Where the agent says it comes from (Claude Code: plugin, claudeai, user, project, local, dynamic). */
+  agentSource?: string;
+  /** The website whose icon it shows (src/main/mcpIcons.ts). */
+  iconDomain?: string;
   at: number;
+}
+
+/** Workbench → MCP → Add server: a server to add (src/main/mcpCatalog.ts). */
+export interface McpCatalogEntry {
+  url: string;
+  name: string;
+  description?: string;
+  /** Sign-in expected. */
+  oauth?: boolean;
+  kind: 'official' | 'registry';
+  registryName?: string;
+  website?: string;
+  /** Registry listings that need a key in a header (names). */
+  needsKey?: string;
+}
+
+/** The outcome of adding a server or signing in to one (src/main/mcpConnect.ts). */
+export interface McpConnectResult {
+  ok: boolean;
+  id?: string;
+  needsSignIn?: boolean;
+  tools?: number;
+  message: string;
+  authUrl?: string;
 }
 
 export interface McpChatStatus {
   threadId: string;
   agentId: string;
   servers: McpServerStatusView[];
+  /** The agent's own report at session start (Claude Code `system/init`): every server it loaded, with states. */
+  agentReport?: { at: number; toolCount: number; version?: string; cached?: boolean };
+  /** Servers can be turned on and off from Olympus (Claude Code: `/mcp enable|disable`, saved for this project). */
+  canToggle?: boolean;
   /** The agent can be served MCP over the ACP connection itself (`mcpCapabilities.acp`). */
   acpTransport?: boolean;
 }

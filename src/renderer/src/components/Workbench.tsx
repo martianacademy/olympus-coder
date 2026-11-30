@@ -1,5 +1,5 @@
 import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { Eye, FileCode, GitBranch, Globe, Info, SquareTerminal, Workflow } from 'lucide-react';
+import { Activity, Eye, FileCode, GitBranch, Globe, Info, Plug, SquareTerminal, Workflow } from 'lucide-react';
 import type { PanelTool } from '@shared/panels';
 import type { AgentDef, AgentStatus, GitStatus, Project, SessionView, Thread } from '@shared/types';
 import { api } from '../api';
@@ -17,10 +17,12 @@ const FilePreviewPane = lazy(() => import('./FilePreview').then((m) => ({ defaul
 const FilesPanel = lazy(() => import('./FilesPanel').then((m) => ({ default: m.FilesPanel })));
 const GitPanel = lazy(() => import('./GitPanel').then((m) => ({ default: m.GitPanel })));
 const TerminalPanel = lazy(() => import('./TerminalPanel').then((m) => ({ default: m.TerminalPanel })));
+const RawEventsPanel = lazy(() => import('./RawEventsPanel').then((m) => ({ default: m.RawEventsPanel })));
+const McpPanel = lazy(() => import('./McpPanel').then((m) => ({ default: m.McpPanel })));
 
 export { addTerminal };
 
-export type WorkbenchTab = 'files' | 'git' | 'terminal' | 'tasks' | 'info' | 'preview' | 'web';
+export type WorkbenchTab = 'files' | 'git' | 'terminal' | 'tasks' | 'info' | 'preview' | 'web' | 'events' | 'mcp';
 
 export interface WorkbenchHandle {
   openFile: (path: string, line?: number) => void;
@@ -59,6 +61,8 @@ export const Workbench = forwardRef<
     initialWebUrl?: string;
     /** The chat's thread record changed (its git worktree was removed): reload it. */
     onThreadChanged?: () => void;
+    /** Settings → General → "Record raw agent events": show the Events tab (RawEventsPanel). */
+    rawEvents?: boolean;
   }
 >(function Workbench(props, ref) {
   const only = props.only;
@@ -165,6 +169,10 @@ export const Workbench = forwardRef<
     allTabs.push({ id: 'preview', label: name, icon: <Eye size={14} /> });
   }
   if (webUrl) allTabs.push({ id: 'web', label: webUrl.replace(/^https?:\/\//, '').replace(/\/$/, ''), icon: <Globe size={14} /> });
+  const showEvents = Boolean(props.rawEvents && props.thread && !only);
+  const showMcp = Boolean(props.thread && !only);
+  if (showMcp) allTabs.push({ id: 'mcp', label: 'MCP', icon: <Plug size={14} /> });
+  if (showEvents) allTabs.push({ id: 'events', label: 'Events', icon: <Activity size={14} /> });
 
   const visibleTabs = allTabs.filter((t) => !detachedSet.has(t.id));
 
@@ -245,6 +253,23 @@ export const Workbench = forwardRef<
           {props.tab === 'preview' && props.preview && (
             <div className="wb-pane" style={{ display: 'flex' }}>
               <FilePreviewPane target={props.preview} dark={props.dark} onClose={props.onClosePreview} editProjectId={props.project.id} onEdit={openFile} />
+            </div>
+          )}
+          {showMcp && props.thread && visited.has('mcp') && (
+            <div className="wb-pane" style={{ display: props.tab === 'mcp' ? 'flex' : 'none' }}>
+              <McpPanel
+                threadId={props.thread.id}
+                onNewChat={() => {
+                  const agentId = props.thread?.agentId;
+                  if (!agentId) return;
+                  void api.createThread(props.project.id, agentId).then((t) => props.onOpenThread(t.id));
+                }}
+              />
+            </div>
+          )}
+          {showEvents && props.thread && visited.has('events') && (
+            <div className="wb-pane" style={{ display: props.tab === 'events' ? 'flex' : 'none' }}>
+              <RawEventsPanel threadId={props.thread.id} visible={props.tab === 'events'} />
             </div>
           )}
           {props.tab === 'info' && (

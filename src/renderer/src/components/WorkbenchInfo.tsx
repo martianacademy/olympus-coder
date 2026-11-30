@@ -176,7 +176,7 @@ export function InfoPanel(props: {
           </div>
         )}
       </div>
-      <McpStatusSection threadId={props.thread?.id} />
+      <McpStatusSection threadId={props.thread?.id} onManage={props.thread ? () => props.onTab('mcp') : undefined} />
       {props.thread && (
         <div className="info-section">
           <div className="info-title">Tokens</div>

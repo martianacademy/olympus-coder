@@ -90,6 +90,69 @@ export class McpStatusStore {
     return updated;
   }
 
+  /**
+   * The agent's own list of the servers it loaded (Claude Code `system/init`), at session start. It is the full
+   * truth for that moment: rows Olympus sent take the reported state and tool count, the agent's other servers
+   * (its own plugins and connectors) are added as `agent` rows.
+   */
+  applyAgentInit(threadId: string, report: AgentInitReport, now = Date.now(), opts: { cached?: boolean } = {}): McpChatStatus | undefined {
+    const s = this.chats.get(threadId);
+    if (!s) return undefined;
+    const servers = s.servers.map((r) => ({ ...r }));
+    for (const a of report.servers) {
+      const row = servers.find((r) => sameServer(r.name, a.name));
+      const tools = a.tools !== undefined ? { tools: a.tools, ...(a.toolNames ? { toolNames: a.toolNames } : {}) } : {};
+      const meta = { ...(a.agentSource ? { agentSource: a.agentSource } : {}), ...(a.iconDomain ? { iconDomain: a.iconDomain } : {}) };
+      if (row) {
+        // Its own report never undoes a problem the agent already gave a reason for (e.g. a failed start notice).
+        const keepReason = a.state !== 'ready' && row.reason && !a.reason;
+        delete row.tools;
+        delete row.toolNames;
+        delete row.toggled;
+        if (!keepReason) delete row.reason;
+        Object.assign(row, { state: a.state, at: now, ...tools, ...meta, ...(a.reason && !keepReason ? { reason: a.reason } : {}) });
+      } else servers.push({ name: a.name, source: 'agent', transport: a.transport ?? 'stdio', state: a.state, at: now, ...tools, ...meta, ...(a.reason ? { reason: a.reason } : {}) });
+    }
+    const updated: McpChatStatus = {
+      ...s,
+      servers,
+      agentReport: { at: now, toolCount: report.toolCount, ...(report.version ? { version: report.version } : {}), ...(opts.cached ? { cached: true } : {}) },
+    };
+    this.chats.set(threadId, updated);
+    this.emit(updated);
+    return updated;
+  }
+
+  /** Whether the user may turn this chat's servers on and off from Olympus (set when its session starts). */
+  setCanToggle(threadId: string, can: boolean) {
+    const s = this.chats.get(threadId);
+    if (!s || Boolean(s.canToggle) === can) return;
+    const updated = { ...s, canToggle: can };
+    this.chats.set(threadId, updated);
+    this.emit(updated);
+  }
+
+  /**
+   * The user turned a server on or off from Olympus. Shown at once; the agent's next `system/init` (its next turn)
+   * reports the real state. Off: no tools. On: connecting.
+   */
+  markToggled(threadId: string, name: string, enabled: boolean, now = Date.now()): McpChatStatus | undefined {
+    const s = this.chats.get(threadId);
+    const row = s?.servers.find((r) => sameServer(r.name, name));
+    if (!s || !row) return undefined;
+    const next: McpServerStatusView = { ...row, state: enabled ? 'sent' : 'skipped', toggled: enabled ? 'on' : 'off', at: now };
+    delete next.tools;
+    delete next.toolNames;
+    delete next.reason;
+    if (!enabled) next.reason = 'Turned off for this project.';
+    // Off: its tools leave the session now, so the total drops with them (on: the next report has the new total).
+    const report = s.agentReport && !enabled && row.tools ? { ...s.agentReport, toolCount: Math.max(0, s.agentReport.toolCount - row.tools) } : s.agentReport;
+    const updated = { ...s, servers: s.servers.map((r) => (r === row ? next : r)), ...(report ? { agentReport: report } : {}) };
+    this.chats.set(threadId, updated);
+    this.emit(updated);
+    return updated;
+  }
+
   markReady(threadId: string, name: string) {
     const row = this.chats.get(threadId)?.servers.find((r) => sameServer(r.name, name));
     if (row && row.state === 'sent') this.apply(threadId, { name, state: 'ready' });
@@ -107,6 +170,72 @@ export class McpStatusStore {
 }
 
 // ------------------------------------------------------------------ what the agent reports
+
+/**
+ * The first lines of claude-agent-acp's `/mcp enable|disable` reply (`- Disabled `name``), without the full server
+ * list that follows (Olympus shows that list in its MCP tab). Falls back to the first line.
+ */
+export function mcpReplySummary(text: string): string {
+  const lines = text.split('\n');
+  const head: string[] = [];
+  for (const line of lines) {
+    if (/^\s*\*\*MCP servers/i.test(line)) break;
+    if (line.trim()) head.push(line.replace(/^\s*-\s+/, '').trim());
+  }
+  return (head.length ? head : lines.filter((l) => l.trim()).slice(0, 1)).join('\n').trim();
+}
+
+export interface AgentInitReport {
+  servers: {
+    name: string;
+    state: McpServerState;
+    tools?: number;
+    toolNames?: string[];
+    reason?: string;
+    transport?: McpServerStatusView['transport'];
+    agentSource?: string;
+    iconDomain?: string;
+  }[];
+  toolCount: number;
+  version?: string;
+}
+
+/** Claude Code's MCP server states (`system/init` `mcp_servers[].status`) in the app's terms. */
+const CLAUDE_MCP_STATE: Record<string, McpServerState> = {
+  connected: 'ready',
+  pending: 'sent',
+  'needs-auth': 'needs-auth',
+  failed: 'failed',
+  disabled: 'skipped',
+};
+
+/** How Claude Code names a server inside its tool names: `mcp__<name with other chars as _>__<tool>`. */
+const claudeToolPrefix = (server: string) => `mcp__${server.replace(/[^A-Za-z0-9_-]/g, '_')}__`;
+
+/**
+ * Claude Code's raw `system/init` SDK message (claude-agent-acp `_claude/sdkMessage`, asked for with
+ * `_meta.claudeCode.emitRawSDKMessages`, guide.ts claudeSessionMeta) as a report of every MCP server the session
+ * loaded, with each one's tool count. Null for any other message.
+ */
+export function claudeInitReport(message: any): AgentInitReport | null {
+  if (message?.type !== 'system' || message?.subtype !== 'init' || !Array.isArray(message.mcp_servers)) return null;
+  const tools: string[] = Array.isArray(message.tools) ? message.tools.filter((t: unknown): t is string => typeof t === 'string') : [];
+  const servers = message.mcp_servers
+    .filter((m: any) => m && typeof m.name === 'string' && m.name)
+    .map((m: any) => {
+      const state = CLAUDE_MCP_STATE[String(m.status)] ?? 'failed';
+      const prefix = claudeToolPrefix(m.name);
+      const names = tools.filter((t) => t.startsWith(prefix)).map((t) => t.slice(prefix.length));
+      return {
+        name: m.name,
+        state,
+        ...(typeof m.source === 'string' && m.source ? { agentSource: m.source } : {}),
+        ...(state === 'ready' ? { tools: names.length, toolNames: names } : {}),
+        ...(state === 'skipped' ? { reason: 'Turned off in Claude Code.' } : {}),
+      };
+    });
+  return { servers, toolCount: tools.length, ...(typeof message.claude_code_version === 'string' ? { version: message.claude_code_version } : {}) };
+}
 
 const CODEX_STARTUP_TITLE = /^mcp__(.+)__startup$/;
 const CODEX_STARTUP_ID = /^mcp_startup\.([^.]+)\./;

@@ -36,10 +36,11 @@ import { agentEnv, spawnable, which } from './env';
 import { buildPreamble, ensureMemory, transcript } from './memory';
 import { DEFAULT_CARRYOVER_TRANSCRIPT_CHARS, extractCarryoverMeta, threadHasConversation } from '@shared/freshCarryover';
 import { buildGuide, claudeSessionMeta, guideHash, guideUpdate, readSessionGuide, reattachSystemText, sessionSystemPrompt, writeSessionGuide } from './guide';
-import { mcpServersFor } from './orchestrator';
+import { mcpServersFor, toolsFor } from './orchestrator';
 import { claimOlympusServerName, sharesMcpRegistry } from '@shared/olympusServer';
 import { keepWake, scheduleOf } from './agenttimers';
-import { acpServersFor } from './connectors';
+import { checkUnknownConnectorTools, pendingSignInServers, acpServersFor } from './connectors';
+import { hubEnabledFor, hubStatusRows, warmHub } from './mcpHub';
 import { parseDiffHunks } from '@shared/diffHunks';
 import { workspaceProjectId } from '@shared/worktree';
 import { applyHunkPatch, changedSince, changes, checkHunkStates, fileDiff, restore, snapshot } from './checkpoints';
@@ -58,6 +59,10 @@ import {
   unwrapSessionUpdate,
 } from './agentInitiated';
 import { ensureBootScript, ensureClaudeSdk, sdkBundled, sdkRoot, sdkVersionFor } from './claudeSdk';
+import { rawEventsEnabled, setRawThreadResolver, tapIncoming, tapOutgoing } from './rawEvents';
+import { iconDomainOf } from './mcpIcons';
+import { loadAgentReport, saveAgentReport } from './mcpReports';
+import { agentFilesReport } from './mcpAgentFiles';
 import { cliCandidates, pickCli, type CliSpec } from './cliLocate';
 import { findThread, getProject, getSecret, getSettings, saveThread, secretVarNamesForAgent, setSecret, sharedRoot, threadMeta, updateSettings } from './store';
 import { steerOutcome, steerParams, steeringSupported, type SteerOutcome } from '@shared/promptQueue';
@@ -118,7 +123,7 @@ import {
   type AgentAuthMeta,
 } from './acpAuth';
 import { afterSet, configRequest, configView, CONFIG_SESSION_CAPS, defaultsToApply, initialConfigOptions, mapConfigOptions, matchChoice, normalizeValue, withCurrentMode } from './acpConfig';
-import { describeServers, mcpStatusFromUpdate, nextCreateAttempt, supportsAcpMcp } from './acpMcp';
+import { claudeInitReport, describeServers, mcpReplySummary, mcpStatusFromUpdate, nextCreateAttempt, supportsAcpMcp } from './acpMcp';
 import { limitsKindOf, probeCommandFor, ProbeSessions, runProbe, type LimitsKind } from './limitProbe';
 import { openCodeDataDir, readOpenCodeCredentials, readOpenCodeLimits } from './providerLimits';
 import { LimitsService, type LimitsReadResult } from './limitsService';
@@ -346,8 +351,9 @@ class AgentConn {
       if (this.proc === proc) this.onExit(code);
     });
 
-    const incoming = preserveUnknownSessionUpdates(Readable.toWeb(proc.stdout!) as ReadableStream<Uint8Array>);
-    const stream = ndJsonStream(Writable.toWeb(proc.stdin!) as WritableStream<Uint8Array>, incoming);
+    // Raw agent events (rawEvents.ts) see the agent's own bytes, before any rewrite, when the user turned them on.
+    const incoming = preserveUnknownSessionUpdates(tapIncoming(this.def.id, Readable.toWeb(proc.stdout!) as ReadableStream<Uint8Array>));
+    const stream = ndJsonStream(tapOutgoing(this.def.id, Writable.toWeb(proc.stdin!) as WritableStream<Uint8Array>), incoming);
     // Codex also reports failures as typed `sessionFailure` records (shown as error / notice rows) instead of chat text.
     // Claude: `loadReplayEnd` marks the end of a `session/load` history replay (acpSessions.ts ReplayGates).
     const airCapabilities = this.def.id === 'claude'
@@ -376,6 +382,9 @@ class AgentConn {
       .onRequest(methods.client.terminal.release, ({ params }) => acpTerminals.release(params, { sessionId: sessionRuntime(params?.sessionId).sessionId! }))
       .onNotification('_auth/status_update', (p: unknown) => p, ({ params }) => this.onAuthStatus(params))
       .onNotification('auth/status_update', (p: unknown) => p, ({ params }) => this.onAuthStatus(params))
+      // Claude's raw SDK messages (guide.ts claudeSessionMeta): always `system/init` (every MCP server it loaded,
+      // shown in Info → MCP servers), everything while raw agent events are on (the stream tap records those).
+      .onNotification('_claude/sdkMessage', (p: unknown) => p, ({ params }) => onClaudeSdkMessage(params))
       .connect(stream);
 
     const baseCaps = {
@@ -931,6 +940,68 @@ interface Runtime {
 
 const runtimes = new Map<string, Runtime>();
 const bySession = new Map<string, Runtime>();
+setRawThreadResolver((sessionId) => bySession.get(sessionId)?.thread.id);
+
+/**
+ * Turns one of a Claude Code chat's MCP servers on or off (Info → MCP). Runs claude-agent-acp's local `/mcp enable|
+ * disable <server>` command as a turn of the chat: no model call (measured 2026-11-27: ~2 s, $0), and Claude Code
+ * saves it for the project (`~/.claude.json` `projects[<cwd>].disabledMcpServers`). The turn stays in the chat as one
+ * short exchange (an automatic message and the result line); the full server list it printed lives in the MCP tab.
+ * The app's own server cannot be turned off (Olympus needs it).
+ */
+export async function toggleMcpServer(threadId: string, name: string, enabled: boolean): Promise<{ ok: boolean; message: string }> {
+  const rt = runtimeFor(threadId);
+  const status = mcpStatus.get(threadId);
+  const row = status?.servers.find((s) => s.name === name);
+  if (rt.agentId !== 'claude' || !status?.canToggle) return { ok: false, message: 'Only Claude Code chats can turn MCP servers on and off here.' };
+  if (!row) return { ok: false, message: `This chat has no MCP server "${name}".` };
+  if (row.source === 'olympus') return { ok: false, message: 'Olympus tools stay on: the app needs them in every chat.' };
+  if (!name.trim() || name.trim() === 'all' || /[\r\n]/.test(name)) return { ok: false, message: 'That server name cannot be used with /mcp.' };
+  if (rt.running) return { ok: false, message: 'Wait until the agent finishes this turn, then try again.' };
+  const { item, done } = startPrompt(threadId, `/mcp ${enabled ? 'enable' : 'disable'} ${name}`, [], { fromApp: true });
+  await done;
+  // The adapter answers with the result line plus the whole server list: keep only the result in the chat.
+  const start = item ? rt.thread.items.findIndex((i) => i.id === item.id) : -1;
+  let result = '';
+  if (start >= 0) {
+    for (const it of rt.thread.items.slice(start + 1)) {
+      if (it.kind === 'user') break;
+      if (it.kind !== 'agent') continue;
+      const short = mcpReplySummary(it.text);
+      if (!result) result = short;
+      if (short !== it.text || (it as any).parts) {
+        it.text = short;
+        delete (it as any).parts;
+        pushItem(rt, it);
+      }
+    }
+  }
+  const ok = /^(Enabled|Disabled)\b/i.test(result);
+  if (ok) mcpStatus.markToggled(threadId, name, enabled);
+  return { ok, message: result || (enabled ? `Turned on ${name}.` : `Turned off ${name}.`) };
+}
+
+/** A raw Claude SDK message (`_claude/sdkMessage`): `system/init` reports every MCP server of the session. */
+function onClaudeSdkMessage(params: any): void {
+  const rt = typeof params?.sessionId === 'string' ? bySession.get(params.sessionId) : undefined;
+  if (!rt || rt.scratch || rt.thread.nativeSubagent) return;
+  const report = claudeInitReport(params?.message);
+  if (!report) return;
+  const cwd = workspaceFor(rt.thread)?.path;
+  for (const s of report.servers) {
+    const domain = iconDomainOf(s.name, s.agentSource, cwd);
+    if (domain) s.iconDomain = domain;
+  }
+  mcpStatus.applyAgentInit(rt.thread.id, report);
+  saveAgentReport(rt.agentId, cwd, report);
+  // Other open chats of this agent in the same folder that have no list yet show this one until their own arrives.
+  for (const other of runtimes.values()) {
+    if (other === rt || other.agentId !== rt.agentId || other.scratch || other.thread.nativeSubagent) continue;
+    if (workspaceFor(other.thread)?.path !== cwd) continue;
+    const st = mcpStatus.get(other.thread.id);
+    if (st && (!st.agentReport || st.agentReport.cached)) mcpStatus.applyAgentInit(other.thread.id, report, Date.now(), { cached: true });
+  }
+}
 
 function runtimeFor(threadId: string): Runtime {
   let rt = runtimes.get(threadId);
@@ -1079,7 +1150,7 @@ async function doEnsure(rt: Runtime): Promise<boolean> {
     cwd: project.path,
     mcpServers: [] as any[],
     ...(supportsDirs ? { additionalDirectories: [memDir] } : {}),
-    ...claudeSessionMeta(rt.agentId, memDir, Boolean(rt.thread.spawnedBy)),
+    ...claudeSessionMeta(rt.agentId, memDir, Boolean(rt.thread.spawnedBy), rawEventsEnabled()),
   };
   // Every session gets the app's `olympus` MCP server (session info, and sub-session tools for a main session),
   // and the operating guide as a system prompt where the agent supports ACP `systemPrompt`. The server name is
@@ -1232,9 +1303,37 @@ async function doEnsure(rt: Runtime): Promise<boolean> {
   // The chat's MCP servers: what this session got, and what was left out on the way (and why).
   const at = Date.now();
   mcpStatus.begin(rt.thread.id, rt.agentId, [
-    ...describeServers(mcpServers, olympusName, at),
+    // Connectors added in the MCP tab that wait for their sign-in: shown with Sign in, not started.
+    ...pendingSignInServers(rt.agentId).map((name) => ({ name, source: 'connector' as const, transport: 'stdio' as const, state: 'needs-auth' as const, reason: 'Not signed in yet.', at })),
+    ...[...describeServers(mcpServers, olympusName, at), ...(hubEnabledFor(rt.agentId) ? hubStatusRows(rt.agentId, at) : [])].map((r) => {
+      const domain = r.source === 'connector' ? iconDomainOf(r.name, 'dynamic', project.path) : undefined;
+      return domain ? { ...r, iconDomain: domain } : r;
+    }),
     ...droppedServers.map((d) => ({ name: d.name, source: (d.name === olympusName ? 'olympus' : 'connector') as 'olympus' | 'connector', transport: 'stdio' as const, state: 'dropped' as const, reason: d.reason, at })),
   ], { acpTransport: supportsAcpMcp(caps) });
+  // Claude Code turns servers on and off with its local `/mcp` command (toggleMcpServer below).
+  mcpStatus.setCanToggle(rt.thread.id, rt.agentId === 'claude' && !rt.scratch);
+  // Tools on demand: start the connectors now, so the agent's first search finds them running.
+  if (!rt.scratch) warmHub(rt.agentId);
+  // Other agents send no server report: build the same picture from what Olympus knows and the agent's own files
+  // (mcpAgentFiles.ts). Antigravity writes its tool cache shortly after the session starts: look again then.
+  if (rt.agentId !== 'claude' && !rt.scratch) {
+    const threadId = rt.thread.id;
+    const fill = () => {
+      const st = mcpStatus.get(threadId);
+      const report = st ? agentFilesReport(rt.agentId, st.servers, toolsFor(rt.thread).map((t) => t.name)) : null;
+      if (report) mcpStatus.applyAgentInit(threadId, report);
+    };
+    fill();
+    if (rt.agentId === 'antigravity') for (const ms of [5_000, 20_000]) setTimeout(fill, ms);
+    // A connector never tested (e.g. the default Chrome DevTools one) has no tool count yet: list its tools once.
+    // With tools on demand the hub starts the connectors itself and records their tools.
+    const connectorNames = (mcpStatus.get(threadId)?.servers ?? []).filter((s) => s.source === 'connector').map((s) => s.name);
+    if (!hubEnabledFor(rt.agentId)) void checkUnknownConnectorTools(connectorNames).then((checked) => checked && fill());
+  }
+  // Claude lists all its servers only with the first message: show the project's last list until then.
+  const lastReport = rt.agentId === 'claude' && !rt.scratch ? loadAgentReport(rt.agentId, project.path) : null;
+  if (lastReport) mcpStatus.applyAgentInit(rt.thread.id, lastReport.report, lastReport.at, { cached: true });
   for (const note of retryNotes) addItem(rt, { kind: 'notice', id: randomUUID(), agentId: rt.agentId, severity: 'warning', title: 'Session started with less', description: note, ts: Date.now() });
   // A brand-new session starts with the settings last chosen for this agent (a resumed one keeps its own).
   // What guide this ACP session has (guide.ts SessionGuide): a new or forked session got the current one as its system

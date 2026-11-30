@@ -1,6 +1,8 @@
 import type { ComputerApps, ComputerStatus } from '@shared/computerApps';
 import { clearDraft } from './drafts';
 import type { PanelContext, PanelTool } from '@shared/panels';
+import type { RawEventsView } from '@shared/rawEvents';
+import type { McpCatalogEntry, McpConnectResult } from '@shared/acpConfig';
 import type {
   DictationResult,
   UpdateCheck,
@@ -128,6 +130,16 @@ export const api = {
   ports: () => call<PortInfo[]>('ports.list'),
   stopPort: (pid: number) => call<void>('ports.stop', pid),
   testCommand: (projectId: string) => call<string | null>('tests.command', projectId),
+  mcpIcon: (domain: string) => call<string | null>('mcp.icon', domain),
+  mcpCatalog: () => call<McpCatalogEntry[]>('mcp.catalog'),
+  mcpSearchRegistry: (q: string) => call<McpCatalogEntry[]>('mcp.searchRegistry', q),
+  mcpAdd: (input: { name: string; url?: string; command?: string; args?: string[] }) => call<McpConnectResult>('mcp.add', input),
+  mcpSignIn: (serverName: string) => call<McpConnectResult>('mcp.signIn', serverName),
+  mcpSignInConnector: (id: string) => call<McpConnectResult>('mcp.signInConnector', id),
+  mcpCancelSignIn: (idOrServer: string) => call<boolean>('mcp.cancelSignIn', idOrServer),
+  toggleMcp: (threadId: string, name: string, enabled: boolean) => call<{ ok: boolean; message: string }>('mcp.toggle', threadId, name, enabled),
+  rawEvents: (q: { threadId?: string; agentId?: string; sinceSeq?: number; limit?: number; noisy?: boolean }) => call<RawEventsView>('rawEvents.list', q),
+  clearRawEvents: (threadId?: string) => call<void>('rawEvents.clear', threadId),
   verifyGateInfo: (projectId: string) =>
     call<{ config: { enabled: boolean; command?: string; maxRetries?: number }; detectedCommand: string | null }>('projects.verifyGateInfo', projectId),
   setVerifyGate: (projectId: string, config: { enabled: boolean; command?: string; maxRetries?: number }) =>
@@ -228,6 +240,8 @@ export const api = {
   },
   allThreads: () => call<ThreadMeta[]>('threads.all'),
   pinThread: (id: string, pinned: boolean) => call<ThreadMeta>('threads.pin', id, pinned),
+  /** Make a session a sub-session of `parentId`, or a main session with `null` (same project only). */
+  setThreadParent: (id: string, parentId: string | null) => call<ThreadMeta>('threads.setParent', id, parentId),
   generalProject: () => call<Project>('projects.general'),
   forkThread: (id: string, uptoItemId?: string) => call<ThreadMeta>('threads.fork', id, uptoItemId),
   searchThreads: (query: string) => call<SearchHit[]>('threads.search', query),
@@ -240,8 +254,6 @@ export const api = {
 
   ensureSession: (threadId: string) => call<boolean>('chat.ensure', threadId),
   tasks: (threadId: string) => call<{ parent?: SubTaskView; children: SubTaskView[] }>('tasks.list', threadId),
-  /** Make a session a sub-session of `parentId`, or a main session with `null` (same project only). */
-  setThreadParent: (id: string, parentId: string | null) => call<ThreadMeta>('threads.setParent', id, parentId),
   taskThread: (id: string) => call<Thread | null>('tasks.thread', id),
   send: (threadId: string, text: string, files: AttachmentView[] = []) => call<void>('chat.send', threadId, text, files),
   pickAttachments: () => call<AttachmentView[]>('attach.pick'),

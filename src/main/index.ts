@@ -37,6 +37,11 @@ import { createBuildInfo } from './buildInfo';
 import { isMuted, notifyAgent } from './appmsg';
 import { detectVerifyCommand, effectiveVerifyCommand, evaluateTurnVerifyGate, resetVerifyRetries, runVerifyCommand } from './verifyGate';
 import { initSavedCommands, savedCommandHandlers, savedCommandsQuitting } from './savedCommands';
+import { clearRawEvents, listRawEvents } from './rawEvents';
+import { mcpIcon } from './mcpIcons';
+import * as mcpCatalog from './mcpCatalog';
+import * as mcpConnect from './mcpConnect';
+import { stopHub } from './mcpHub';
 import { busyTerminals, closeTerminal, flushTerminals, listTerminals, openTerminal, rerunTerminal, restoreTerminals, setTerminalEmitter } from './terminals';
 import { createMemory, deleteMemoryFile, getMemoryView, globalInstructionsPath, memoryDir, readMemoryFile, writeGlobalInstructions, writeMemoryFile, writeProjectInstructions } from './memory';
 import * as connectors from './connectors';
@@ -262,6 +267,8 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
       projectsWatch?.rearm();
     }
     if ('updateMode' in patch || 'updateWifiOnly' in patch) updateSettingChanged();
+    // Tools on demand turned off: new chats get the connectors directly again, so stop the hub's copies.
+    if (patch.mcpOnDemand === false) stopHub();
     if (patch.computerApps && !patch.computerApps.enabled) stopHelper();
     return s;
   },
@@ -365,6 +372,16 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
     const p = store.getProject(projectId);
     return p ? detectTestCommand(p.path) : null;
   },
+  'mcp.catalog': () => mcpCatalog.catalog(),
+  'mcp.searchRegistry': (q: string) => mcpCatalog.searchRegistry(String(q ?? '')),
+  'mcp.add': (input: { name: string; url?: string; command?: string; args?: string[] }) => mcpConnect.addMcpServer(input),
+  'mcp.signIn': (serverName: string) => mcpConnect.signInServer(String(serverName ?? '')),
+  'mcp.signInConnector': (id: string) => mcpConnect.signInMcpServer(String(id ?? '')),
+  'mcp.cancelSignIn': (idOrServer: string) => mcpConnect.cancelSignIn(String(idOrServer ?? '')),
+  'mcp.icon': (domain: string) => mcpIcon(String(domain ?? '')),
+  'mcp.toggle': (threadId: string, name: string, enabled: boolean) => agents.toggleMcpServer(threadId, name, Boolean(enabled)),
+  'rawEvents.list': (q?: { threadId?: string; agentId?: string; sinceSeq?: number; limit?: number; noisy?: boolean }) => listRawEvents(q ?? {}),
+  'rawEvents.clear': (threadId?: string) => clearRawEvents(threadId),
   'projects.verifyGateInfo': (projectId: string) => {
     const p = projectOrThrow(projectId);
     return { config: p.verifyGate ?? { enabled: false }, detectedCommand: detectVerifyCommand(p.path) };
@@ -481,6 +498,12 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
   },
   'threads.all': () => store.listAllThreads(),
   'threads.pin': (id: string, pinned: boolean) => store.updateThreadMeta(id, { pinned }),
+  /** Sidebar drag and drop: make a session a sub-session of another one (`parentId`), or a main session (`null`). */
+  'threads.setParent': (id: string, parentId: string | null) => {
+    const meta = store.setThreadParent(id, parentId ?? undefined);
+    emit('thread:meta', meta);
+    return meta;
+  },
   'projects.general': () => store.generalProject(),
   'threads.create': async (projectId: string, agentId: string, mode?: UiMode, opts?: { worktree?: boolean }) => {
     projectId = store.baseProjectId(projectId);
@@ -497,12 +520,6 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
     }
     store.updateSettings({ lastThreadId: t.id, lastProjectId: projectId });
     return t;
-  },
-  /** Sidebar drag and drop: make a session a sub-session of another one (`parentId`), or a main session (`null`). */
-  'threads.setParent': (id: string, parentId: string | null) => {
-    const meta = store.setThreadParent(id, parentId ?? undefined);
-    emit('thread:meta', meta);
-    return meta;
   },
   /** Git worktree chats (src/main/worktreeChats.ts): live status, merge / squash into the base branch, remove. */
   'worktree.status': (threadId: string) => chatWorktreeStatus(threadId),

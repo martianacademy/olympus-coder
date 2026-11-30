@@ -145,6 +145,48 @@ export function SettingsModal(props: {
                 </div>
                 <UpdateSettings settings={state.settings} platform={state.platform} update={update} />
                 <div className="field">
+                  <div className="row">
+                    <button
+                      className={`switch ${state.settings.mcpWebIcons !== false ? 'on' : ''}`}
+                      onClick={() => void update({ mcpWebIcons: state.settings.mcpWebIcons === false })}
+                      data-testid="mcp-web-icons-toggle"
+                    />
+                    <label>Connector icons from their websites</label>
+                  </div>
+                  <span className="small muted">
+                    The MCP tab shows each connector's own icon, downloaded once from that connector's website (never through an icon service) and kept on this Mac. Off:
+                    built-in logos only, nothing is downloaded.
+                  </span>
+                </div>
+                <div className="field">
+                  <div className="row">
+                    <button
+                      className={`switch ${state.settings.mcpOnDemand ? 'on' : ''}`}
+                      onClick={() => void update({ mcpOnDemand: !state.settings.mcpOnDemand })}
+                      data-testid="mcp-on-demand-toggle"
+                    />
+                    <label>Find tools and skills on demand</label>
+                  </div>
+                  <span className="small muted">
+                    Agents get two tools, search_tools and call_tool, instead of every connector's full tool list and the list of skills. Olympus runs the connectors
+                    itself and keeps them running for every chat. Saves context in every chat. Claude Code and Copilot CLI keep their own tool search. Applies to new chats.
+                  </span>
+                </div>
+                <div className="field">
+                  <div className="row">
+                    <button
+                      className={`switch ${state.settings.rawEvents ? 'on' : ''}`}
+                      onClick={() => void update({ rawEvents: !state.settings.rawEvents })}
+                      data-testid="raw-events-toggle"
+                    />
+                    <label>Record raw agent events (developer)</label>
+                  </div>
+                  <span className="small muted">
+                    Keeps every message agents send to Olympus, including ones Olympus doesn't use yet, and shows them in an Events tab next to the chat. Claude Code also sends
+                    its raw SDK messages (hooks, notifications, tool summaries). Applies to new agent sessions; saved in the app data folder under raw-events.
+                  </span>
+                </div>
+                <div className="field">
                   <label>Onboarding</label>
                   <div>
                     <button className="btn" onClick={() => void update({ onboarded: false })}>

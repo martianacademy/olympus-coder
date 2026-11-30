@@ -6,6 +6,7 @@ import type { Project, Thread } from '@shared/types';
 import { olympusServerName, sharesMcpRegistry } from '@shared/olympusServer';
 import { claudeNativeMemory, globalInstructionsPath, memoryDir, projectInstructionsPath, readProjectInstructions } from './memory';
 import { formatCompactSkillsGuide, skillsDir, skillsForGuide } from './skills';
+import { toolsOnDemandFor } from '@shared/toolSearch';
 import { learningOn } from './usernotes';
 import { baseProjectId, findThread, GENERAL_PROJECT_ID, getSettings, sharedRoot, writeJson } from './store';
 
@@ -180,7 +181,12 @@ ${writeBackRule}`,
   // Claude Code already lists the skills of its own folders (~/.claude/skills, <project>/.claude/skills): only the
   // others are named here. A worker gets the folder, not the list: its task brief rarely needs one.
   const skills = skillsForGuide(agentId === 'claude' ? project.path : undefined);
-  if (skills.length && role === 'worker') {
+  if (toolsOnDemandFor(getSettings().mcpOnDemand, agentId)) {
+    // Tools on demand (mcpHub.ts): no list of skills or MCP tools at all, one search for both.
+    out.push(
+      "## Tools and skills on demand\n\nMCP tools and shared skills are not listed here. Find them with the olympus `search_tools` tool (say what you need, e.g. \"screenshot of a web page\"), run a tool it finds with `call_tool`, or read a skill's SKILL.md. Search before saying you can't do something.",
+    );
+  } else if (skills.length && role === 'worker') {
     out.push(`## Shared skills\n\nReusable task instructions shared by every agent live in \`${skillsDir()}/<skill>/SKILL.md\`. If your task looks like one (for example a video, a framework setup), grep or list that folder and read the matching SKILL.md.`);
   } else if (skills.length) {
     out.push(formatCompactSkillsGuide(skills));
@@ -444,10 +450,13 @@ export function guideUpdate(prev: string, next: string): string {
  * - Its `Workflow` tool is blocked (`disallowedTools`, merged with the adapter's own list): workflow agents run
  *   invisibly to the app; parallel work goes through Olympus sub-sessions, which the user can watch.
  */
-export function claudeSessionMeta(agentId: string, memDir: string, worker: boolean): { _meta?: Record<string, unknown> } {
+export function claudeSessionMeta(agentId: string, memDir: string, worker: boolean, rawSdkMessages = false): { _meta?: Record<string, unknown> } {
   if (agentId !== 'claude') return {};
   const settings = { autoMemoryDirectory: memDir, ...(worker ? { idleCompaction: false } : {}) };
-  return { _meta: { claudeCode: { options: { settings, disallowedTools: ['Workflow'] } } } };
+  // Raw SDK messages as `_claude/sdkMessage`: always `system/init` (the session's MCP servers with their states and
+  // tools, agents.ts onClaudeSdkMessage); all of them while raw agent events are on (rawEvents.ts).
+  const emitRawSDKMessages = rawSdkMessages ? true : [{ type: 'system', subtype: 'init' }];
+  return { _meta: { claudeCode: { options: { settings, disallowedTools: ['Workflow'] }, emitRawSDKMessages } } };
 }
 
 /**

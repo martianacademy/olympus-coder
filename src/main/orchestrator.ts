@@ -42,6 +42,7 @@ import { canManageProjects, handleProjectTool, projectToolDefs } from './project
 import { browserToolDefs, handleBrowserTool } from './browserTools';
 import { computerToolDefs, handleComputerTool } from './computerTools';
 import { confirmUntilClosed } from './elicitation';
+import { hubCall, hubSearch, onDemandToolDefs } from './mcpHub';
 import { agySubagentSummary, discoverAgySubagents } from './agySubagents';
 import { claudeSubagentSummary, discoverClaudeSubagents } from './claudeSubagents';
 import { nativeSubagentSummary } from './nativeSubagents';
@@ -690,7 +691,9 @@ export function toolsFor(t: Thread) {
   const agentMgmt = canManageAgents(t) ? agentToolDefs() : [];
   const projectMgmt = canManageProjects(t) ? projectToolDefs() : [];
   const browser = [...browserToolDefs(Boolean(t.secondOpinion)), ...computerToolDefs(Boolean(t.secondOpinion))];
-  if (!canOrchestrate(t)) return [info, setTimerToolDef, ...term, ...browser, ...learn, ...schedules, ...agentMgmt, ...projectMgmt];
+  // Tools on demand (setting mcpOnDemand): search_tools + call_tool instead of every connector's tool list.
+  const onDemand = t.secondOpinion ? [] : onDemandToolDefs(t.agentId);
+  if (!canOrchestrate(t)) return [info, setTimerToolDef, ...term, ...browser, ...onDemand, ...learn, ...schedules, ...agentMgmt, ...projectMgmt];
   // Keep every declaration under ~620 bytes: Antigravity disables MCP tools over ~650 bytes ("tool … is not enabled
   // for server …"; agy 1.5.11 enabled ≤642, disabled ≥679, see tests/mcpTools.unit.mjs). Agent ids are validated
   // server-side (assertAgentQuotaAvailable) instead of an `enum`; list_agents shows the ids, models, modes and efforts.
@@ -713,6 +716,7 @@ export function toolsFor(t: Thread) {
     },
     ...term,
     ...browser,
+    ...onDemand,
     ...learn,
     ...schedules,
     ...agentMgmt,
@@ -818,6 +822,13 @@ export function toolsFor(t: Thread) {
 async function callTool(threadId: string, name: string, args: any, closed: () => boolean): Promise<{ content: { type: 'text'; text: string }[]; isError?: boolean }> {
   const t = findThread(threadId);
   if (!t) return { content: [{ type: 'text', text: 'This session no longer exists.' }], isError: true };
+  // A found tool runs on its connector; its result (text, images…) goes back to the agent as the server gave it.
+  if (name === 'call_tool' && !t.secondOpinion) {
+    const r = await hubCall(t.agentId, String(args?.name ?? ''), args?.arguments);
+    const text = r.content.map((c: any) => (c?.type === 'text' ? String(c.text ?? '') : `[${c?.type ?? 'content'}]`)).join('\n');
+    record(t, `call_tool ${String(args?.name ?? '')}`.trim(), args?.arguments ?? {}, text, Boolean(r.isError));
+    return r as any;
+  }
   try {
     let text: string;
     switch (name) {
@@ -980,6 +991,10 @@ async function callTool(threadId: string, name: string, args: any, closed: () =>
         text = appOut;
         break;
       }
+      case 'search_tools':
+        if (t.secondOpinion) throw new ToolError(`Unknown tool ${name}.`);
+        text = await hubSearch(t.agentId, String(args?.query ?? ''));
+        break;
       default:
         throw new ToolError(`Unknown tool ${name}.`);
     }

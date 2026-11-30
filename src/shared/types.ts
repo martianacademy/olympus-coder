@@ -674,6 +674,15 @@ export interface LearnedNote {
 
 export interface Settings {
   onboarded: boolean;
+  /** Developer: record every raw message agents send (src/main/rawEvents.ts) and show them in an Events tab. */
+  rawEvents?: boolean;
+  /** MCP servers show icons fetched once from their own websites (src/main/mcpIcons.ts). Default on. */
+  mcpWebIcons?: boolean;
+  /**
+   * Tools on demand: agents get no MCP tool list, only Olympus's `search_tools` + `call_tool`; Olympus runs the
+   * connectors itself (src/main/mcpHub.ts) and searches their tools and the shared skills. Off by default.
+   */
+  mcpOnDemand?: boolean;
   /** Websites agents may use in the user's Chrome (Settings → Connectors). Unset = all sites. */
   browserSites?: BrowserSites;
   /** Mac apps agents may use in the background (Settings → Connectors). Unset = off. */
@@ -747,6 +756,11 @@ export interface ConnectorDef {
   agents: 'all' | string[];
   /** Where it was imported from, e.g. "~/.codex/config.toml". */
   source?: string;
+  /**
+   * Added from the MCP tab and waiting for its browser sign-in: not given to agents until then (an mcp-remote server
+   * without a token would open the browser at every session start). Cleared by a successful sign-in.
+   */
+  needsSignIn?: boolean;
   /** From the last "Test": the tools it offers, or the error. */
   tools?: { name: string; description?: string }[];
   testedAt?: number;
