@@ -13,6 +13,8 @@ const STORAGE_KEY = 'olympus.settingsBounds.v1';
 const MIN_W = 380;
 const MIN_H = 380;
 const EDGE_PAD = 12;
+/** Phones (upright or sideways): Settings fills the screen. Same width as the full-screen modals in responsive.css. */
+const FULL_SCREEN = '(max-width: 680px), (max-height: 480px)';
 
 function defaultBounds(): Bounds {
   const vw = window.innerWidth;
@@ -50,7 +52,7 @@ function readSavedBounds(): Bounds | null {
 type Edge = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 /**
- * Floating, draggable, edge-resizable Settings window on desktop (>640px) so the user can move
+ * Floating, draggable, edge-resizable Settings window (full screen on phones, FULL_SCREEN) so the user can move
  * or shrink Settings to inspect live Appearance changes on the app behind it. Uses CSS container
  * queries (`settings-win`) to stay responsive at any width down to 380px.
  */
@@ -60,7 +62,7 @@ export function SettingsWindow(props: {
   onClose: () => void;
   children: ReactNode;
 }) {
-  const [narrowViewport, setNarrowViewport] = useState(() => window.innerWidth <= 640);
+  const [full, setFull] = useState(() => matchMedia(FULL_SCREEN).matches);
   const [bounds, setBounds] = useState<Bounds>(() => readSavedBounds() ?? defaultBounds());
   const [customPos, setCustomPos] = useState(() => Boolean(readSavedBounds()));
   const [dragging, setDragging] = useState(false);
@@ -69,9 +71,9 @@ export function SettingsWindow(props: {
 
   useEffect(() => {
     const onResize = () => {
-      const narrow = window.innerWidth <= 640;
-      setNarrowViewport(narrow);
-      if (!narrow) setBounds((b) => clampBounds(b));
+      const now = matchMedia(FULL_SCREEN).matches;
+      setFull(now);
+      if (!now) setBounds((b) => clampBounds(b));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -97,7 +99,7 @@ export function SettingsWindow(props: {
   }, []);
 
   const startDrag = (e: React.PointerEvent) => {
-    if (narrowViewport || e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    if (full || e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
     e.preventDefault();
     const startX = e.clientX;
     const startY = e.clientY;
@@ -120,7 +122,7 @@ export function SettingsWindow(props: {
   };
 
   const startResize = (edge: Edge) => (e: React.PointerEvent) => {
-    if (narrowViewport || e.button !== 0) return;
+    if (full || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     const startX = e.clientX;
@@ -162,7 +164,7 @@ export function SettingsWindow(props: {
     window.addEventListener('pointerup', onUp);
   };
 
-  const style: React.CSSProperties | undefined = narrowViewport
+  const style: React.CSSProperties | undefined = full
     ? undefined
     : { position: 'fixed', left: bounds.x, top: bounds.y, width: bounds.w, height: bounds.h, maxHeight: 'none' };
 
@@ -172,29 +174,29 @@ export function SettingsWindow(props: {
       data-testid="settings-overlay"
       onMouseDown={(e) => e.target === e.currentTarget && props.onClose()}
     >
-      <div className={`modal settings-modal ${dragging ? 'is-moving' : ''}`} style={style} data-testid="settings-modal">
+      <div className={`modal settings-modal ${full ? 'is-full' : ''} ${dragging ? 'is-moving' : ''}`} style={style} data-testid="settings-modal">
         <div
           className="modal-head settings-drag-head"
           data-testid="settings-drag-head"
           onPointerDown={startDrag}
-          onDoubleClick={narrowViewport ? undefined : resetLayout}
-          title={narrowViewport ? undefined : 'Drag to move · Double-click to center'}
+          onDoubleClick={full ? undefined : resetLayout}
+          title={full ? undefined : 'Drag to move · Double-click to center'}
         >
           <span>{props.title}</span>
           <div className="spacer" />
-          {!narrowViewport && customPos && (
+          {!full && customPos && (
             <button type="button" className="btn ghost icon" data-testid="settings-reset-layout" title="Center & reset window size" onClick={resetLayout}>
               <RotateCcw size={13} />
             </button>
           )}
-          <button type="button" className="btn ghost icon" data-testid="settings-close" title="Close" onClick={props.onClose}>
+          <button type="button" className="btn ghost icon" data-testid="settings-close" title="Close" aria-label="Close settings" onClick={props.onClose}>
             <X size={16} />
           </button>
         </div>
 
         {props.children}
 
-        {!narrowViewport && (
+        {!full && (
           <>
             <div className="sw-resize sw-n" onPointerDown={startResize('n')} />
             <div className="sw-resize sw-s" onPointerDown={startResize('s')} />

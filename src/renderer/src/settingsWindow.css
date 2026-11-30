@@ -42,6 +42,52 @@
   cursor: grabbing;
 }
 
+/* Phones: the whole screen, with the header (and its close button) below the status bar and clear of a notch. */
+.settings-modal.is-full {
+  place-self: start;
+  width: 100%;
+  max-width: 100%;
+  height: 100vh;
+  height: var(--app-h, 100dvh);
+  max-height: none;
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+}
+
+.settings-overlay:has(> .settings-modal.is-full) {
+  padding: 0;
+}
+
+.settings-modal.is-full .settings-drag-head {
+  cursor: default;
+  padding: calc(env(safe-area-inset-top, 0px) + 6px) 8px 6px 16px;
+}
+
+/* A finger needs 44 px. */
+.settings-modal.is-full .settings-drag-head .btn.icon {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+@media (pointer: coarse) {
+  .settings-modal .settings-drag-head .btn.icon {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.settings-modal.is-full [data-testid='settings-close'] {
+  padding: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--text) 9%, transparent) content-box;
+}
+
 .settings-modal .settings {
   flex: 1;
   min-height: 0;
