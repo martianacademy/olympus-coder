@@ -619,7 +619,8 @@ html[data-platform='darwin'] .app.drawer-layout .main-head .picker-btn {
   .input,
   .select,
   .textarea,
-  .search-input {
+  .search-input,
+  .rename-input {
     font-size: max(16px, 1em);
   }
 

@@ -70,6 +70,18 @@ html[data-reduce-motion='on'] .sidebar-vbar-thumb {
   transition: none;
 }
 
+/* A finger held on a row opens its menu (rowMenuGesture.ts): Safari must not select the name or show its own callout.
+   Safari passes -webkit-user-select on to the rename field, where nothing could be typed then. */
+.project-head,
+.thread-row {
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.thread-row .rename-input {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* ---- project row: name + counts, actions float on hover ---- */
 .project-head {
   position: relative;
