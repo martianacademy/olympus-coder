@@ -42,6 +42,7 @@ import { canManageProjects, handleProjectTool, projectToolDefs } from './project
 import { browserToolDefs, handleBrowserTool } from './browserTools';
 import { computerToolDefs, handleComputerTool } from './computerTools';
 import { confirmUntilClosed } from './elicitation';
+import type { LateAnswer, ToolCallContext } from './toolQuestions';
 import { hubCall, hubSearch, onDemandToolDefs } from './mcpHub';
 import { agySubagentSummary, discoverAgySubagents } from './agySubagents';
 import { claudeSubagentSummary, discoverClaudeSubagents } from './claudeSubagents';
@@ -76,6 +77,7 @@ export function initOrchestrator(fn: Emit) {
     setTimeout(() => {
       if (t.spawnedBy) maybeWake(t.spawnedBy);
       maybeWake(t.id);
+      tellAnswers(t.id);
       void cleanupDisposable(t.id);
     }, 400);
   });
@@ -151,6 +153,7 @@ function waitEnded(parentId: string, ids: string[]) {
 export function userCancelled(threadId: string) {
   muteChat(threadId);
   dropWakes(threadId);
+  late.delete(threadId);
 }
 export function userSent(threadId: string) {
   unmuteChat(threadId);
@@ -159,6 +162,7 @@ export function userSent(threadId: string) {
 /** Releases in-memory orchestrator tracking when a chat or sub-session is deleted. */
 export function forgetOrchestratorThread(threadId: string) {
   dropWakes(threadId);
+  late.delete(threadId);
   starting.delete(threadId);
   cancelled.delete(threadId);
   disposables.forget(threadId);
@@ -230,6 +234,36 @@ function maybeWake(parentId: string) {
     for (const v of fresh) sent.delete(doneKey(v));
     if (!isActive(parentId)) maybeWake(parentId);
   });
+}
+
+/**
+ * A card the user answers after the agent's call has ended ("Your turn in Chrome", an upload, a site or an app to
+ * allow). The agent was told it may end its turn, so an idle one gets the answer as a message. A busy one takes it
+ * with its next call, or is told when its turn ends.
+ */
+const late = new Map<string, LateAnswer[]>();
+
+function tellAnswers(threadId: string) {
+  if (!late.has(threadId) || isActive(threadId) || isMuted(threadId)) return;
+  const open = late.get(threadId)!.filter((a) => a.open());
+  late.delete(threadId);
+  if (!open.length) return;
+  for (const a of open) a.told();
+  notifyAgent(threadId, `[Olympus Coder] ${open.map((a) => a.text).join('\n\n')}`);
+}
+
+/** What a tool that can ask the user needs from the chat that called it. */
+function askingIn(t: Thread, tool: string, closed: () => boolean): ToolCallContext {
+  return {
+    ask: (req, signal, keep, answered) => confirmUntilClosed(t.id, req, keep ? undefined : closed, signal, answered),
+    closed,
+    tool,
+    late: (a) => {
+      late.set(t.id, [...(late.get(t.id) ?? []), a]);
+      unmuteChat(t.id); // answering a card is the user's go-ahead, like writing a message
+      tellAnswers(t.id);
+    },
+  };
 }
 
 /** Sub-sessions of a session: the ones it spawned, and (unless `spawnedOnly`) the user's forks of it. */
@@ -970,10 +1004,7 @@ async function callTool(threadId: string, name: string, args: any, closed: () =>
       case 'browser_upload':
       case 'browser_handoff':
       case 'browser_close': {
-        const browserOut = await handleBrowserTool(name, args, Boolean(t.secondOpinion), t.id, {
-          ask: (req, signal, keep) => confirmUntilClosed(t.id, req, keep ? undefined : closed, signal),
-          closed,
-        });
+        const browserOut = await handleBrowserTool(name, args, Boolean(t.secondOpinion), t.id, askingIn(t, name, closed));
         if (browserOut === undefined) throw new ToolError(`Unknown tool ${name}.`);
         text = browserOut;
         break;
@@ -983,10 +1014,7 @@ async function callTool(threadId: string, name: string, args: any, closed: () =>
       case 'app_read':
       case 'app_act':
       case 'app_mouse': {
-        const appOut = await handleComputerTool(name, args, Boolean(t.secondOpinion), t.id, {
-          ask: (req, signal, keep) => confirmUntilClosed(t.id, req, keep ? undefined : closed, signal),
-          closed,
-        });
+        const appOut = await handleComputerTool(name, args, Boolean(t.secondOpinion), t.id, askingIn(t, name, closed));
         if (appOut === undefined) throw new ToolError(`Unknown tool ${name}.`);
         text = appOut;
         break;

@@ -46,7 +46,7 @@ registerHooks({
       return {
         format: 'module',
         shortCircuit: true,
-        source: `export const agentStatuses = () => ({ defs: [], statuses: [] }); export const allAgents = () => []; export const askUserPermission = async () => true; export const chatsUsingAgent = () => []; export const checkAgent = async () => ({}); export const configureSession = async () => {}; export const forgetThread = () => {}; export const recordOlympusCall = () => {}; export const cancel = async () => {}; export const ensureSession = async () => {}; export const inheritSettings = () => ({}); export const knownOptionsForAgent = () => []; export const limitsService = { get: () => undefined }; export const preferReadOnlyMode = () => {}; export const restartAgent = () => {}; export const runState = () => ({ running: false }); export const sendPrompt = async () => {}; export const startPrompt = async () => {}; export const steerPrompt = async () => false; export const sessionView = () => null; export const switchAgent = async () => {}; export const canSteer = () => false; export const setTurnEndListener = () => {}; export const agentDef = () => undefined;`,
+        source: `export const agentStatuses = () => ({ defs: [], statuses: [] }); export const allAgents = () => []; export const askUserPermission = async () => true; export const chatsUsingAgent = () => []; export const checkAgent = async () => ({}); export const configureSession = async () => {}; export const forgetThread = () => {}; export const recordOlympusCall = () => {}; export const cancel = async () => {}; export const ensureSession = async () => {}; export const inheritSettings = () => ({}); export const knownOptionsForAgent = () => []; export const limitsService = { get: () => undefined }; export const preferReadOnlyMode = () => {}; export const restartAgent = () => {}; export const runState = () => ({ running: globalThis.agentBusy }); export const sendPrompt = async () => {}; export const startPrompt = (id, text) => { globalThis.told.push(text); return { item: { id: 'x' }, done: Promise.resolve() }; }; export const steerPrompt = async () => false; export const sessionView = () => null; export const switchAgent = async () => {}; export const canSteer = () => false; export const setTurnEndListener = (fn) => globalThis.turnEnd.push(fn); export const agentDef = () => undefined;`,
       };
     }
     if (url.endsWith('.json')) {
@@ -56,11 +56,15 @@ registerHooks({
   },
 });
 
+globalThis.agentBusy = true; // the agent's turn runs, as it does during its tool calls
+globalThis.told = []; // what the app wrote to the agent
+globalThis.turnEnd = [];
 const S = await import(`${APP}/src/main/store.ts`);
 const ORCH = await import(`${APP}/src/main/orchestrator.ts`);
 
 const B = await import(`${APP}/src/main/browserBridge.ts`);
 const E = await import(`${APP}/src/main/elicitation.ts`);
+ORCH.initOrchestrator(() => {});
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A fake extension on the bridge. */
@@ -93,6 +97,7 @@ async function connect(port, { instance, version = '0.4.1', tabs = [], on } = {}
       const msg = JSON.parse(body);
       calls.push(msg);
       const own = on?.(msg);
+      if (own === null) continue; // no answer yet
       const result = own ?? (msg.method === 'tabs' ? { tabs } : { id: msg.params.tabId ?? tabs[0]?.id, title: 't', url: tabs[0]?.url ?? '', text: `from ${instance}`, elements: [], ok: true, detail: 'ok' });
       send(result?.error ? { id: msg.id, error: result.error } : { id: msg.id, result });
     }
@@ -395,6 +400,139 @@ try {
     const out = await call('browser_handoff', { message: 'Sign in to Jobs' });
     assert.match(out.text, /says it is done/);
     assert.equal(rt.thread.items.filter((i) => i.confirm?.title === 'Your turn in Chrome').length, 1);
+  });
+  // ── The user answers after the agent's call (and turn) is over ──
+  const endTurn = async () => {
+    globalThis.agentBusy = false;
+    for (const fn of globalThis.turnEnd) fn(thread.id);
+    await sleep(1300);
+  };
+  const told = () => globalThis.told.splice(0);
+  const asked = (title) => rt.thread.items.filter((i) => i.confirm?.title === title).length;
+  assert.deepEqual(told(), [], 'nothing so far needed a message: every answer reached a call');
+  await test('browser_handoff: the turn is over when the user presses Done: the agent is told at once, once', async () => {
+    globalThis.agentBusy = true;
+    const out = await quick(() => call('browser_handoff', { message: 'Set the password' }));
+    assert.match(out.text, /not finished yet.*Olympus Coder messages you when they answer/s);
+    await endTurn();
+    assert.deepEqual(told(), [], 'nothing to say yet');
+    E.answerElicitation(rt, (await card()).id, 'accept', {});
+    await sleep(50);
+    const [msg, ...more] = told();
+    assert.match(msg ?? '', /^\[Olympus Coder\] The user's answer to your browser_handoff request "Set the password": The user says it is done\. Read the tab/);
+    assert.deepEqual(more, []);
+    await endTurn();
+    assert.deepEqual(told(), [], 'told once');
+  });
+  await test('browser_handoff: a call made right after the message gets the same answer, without a second card', async () => {
+    const n = asked('Your turn in Chrome');
+    assert.match((await call('browser_handoff', { message: 'Set the password' })).text, /says it is done/);
+    assert.equal(asked('Your turn in Chrome'), n);
+    const p = quick(() => call('browser_handoff', { message: 'Set the password' }));
+    const c = await card();
+    assert.equal(asked('Your turn in Chrome'), n + 1, 'a real second request asks again');
+    E.answerElicitation(rt, c.id, 'decline');
+    assert.match((await p).text, /declined/);
+    assert.deepEqual(told(), [], 'a call that waits gets the answer itself');
+  });
+  await test('browser_handoff: No is told too; Done in Chrome counts like Done in the chat; Stop in Chrome and a closed tab stay quiet', async () => {
+    await quick(() => call('browser_handoff', { message: 'Pay the bill' }));
+    globalThis.agentBusy = false;
+    E.answerElicitation(rt, (await card()).id, 'decline');
+    await sleep(50);
+    assert.match(told().join(), /"Pay the bill": The user declined\. Ask them how to go on/);
+    for (const [by, expected] of [['user', /pressed Done in Chrome\. Read the tab/], ['stopped', null], ['closed', null]]) {
+      let finish;
+      const chrome = await connect(status.port, { instance: 'a', version: '0.4.4', tabs: [{ id: 3, title: 'Jobs', url: 'https://jobs.example.com/apply', active: true }], on: (m) => {
+        if (m.method !== 'handoff') return undefined;
+        if (!m.params.end) finish = () => chrome.send({ id: m.id, result: { by } });
+        return null;
+      } });
+      globalThis.agentBusy = true;
+      await quick(() => call('browser_handoff', { message: `Step ${by}` }));
+      globalThis.agentBusy = false;
+      const c = await card();
+      assert.ok(finish, 'Chrome shows the request');
+      finish();
+      for (let i = 0; i < 40 && !c.resolved; i++) await sleep(25);
+      assert.equal(c.resolved, 'withdrawn');
+      const said = told();
+      if (expected) assert.match(said.join(), expected);
+      else assert.deepEqual(said, []);
+      chrome.sock.destroy();
+      await sleep(60);
+    }
+  });
+  await test('an agent that works on when the user answers is told when its turn ends, unless a call of it took the answer', async () => {
+    const chrome = await connect(status.port, { instance: 'a', tabs: [{ id: 3, title: 'Jobs', url: 'https://jobs.example.com/apply', active: true }], version: '0.4.4', on: (m) => (m.method === 'where' ? { id: 3, title: 'Jobs', url: 'https://jobs.example.com/apply', ...(m.params.upload ? { target, origin, framed } : {}) } : undefined) });
+    for (const taken of [false, true]) {
+      globalThis.agentBusy = true;
+      await quick(() => call('browser_upload', { paths: [file], ref: 4 }));
+      E.answerElicitation(rt, (await card()).id, 'accept', {});
+      await sleep(50);
+      assert.deepEqual(told(), [], 'not into a running turn');
+      if (taken) assert.match((await call('browser_upload', { paths: [file], ref: 4 })).text, /^ok/);
+      await endTurn();
+      const said = told();
+      if (taken) assert.deepEqual(said, []);
+      else {
+        assert.equal(said.length, 1);
+        assert.match(said[0], /The user approved "Upload cv\.pdf to jobs\.example\.com\?" Call browser_upload again with the same arguments/);
+        assert.match((await call('browser_upload', { paths: [file], ref: 4 })).text, /^ok/, 'the Yes is still good');
+      }
+    }
+    await quick(() => call('browser_upload', { paths: [file], ref: 4 }));
+    globalThis.agentBusy = false;
+    E.answerElicitation(rt, (await card()).id, 'decline');
+    await sleep(50);
+    assert.match(told().join(), /The user declined "Upload cv\.pdf/);
+    const p = call('browser_upload', { paths: [file], ref: 4 });
+    E.answerElicitation(rt, (await card()).id, 'decline'); // a new card: the No it was told about is used up
+    assert.ok((await p).isError);
+    S.updateSettings({ browserSites: { mode: 'ask', allow: ['jobs.example.com'], block: [] } });
+    globalThis.agentBusy = true;
+    await quick(() => call('browser_open', { url: 'https://late.example.org/x' }));
+    E.answerElicitation(rt, (await card()).id, 'accept', {});
+    await sleep(30);
+    assert.equal((await call('browser_open', { url: 'https://late.example.org/x' })).isError, false);
+    await endTurn();
+    assert.deepEqual(told(), [], 'the site was used already');
+    await quick(() => call('browser_open', { url: 'https://later.example.org/x' }));
+    E.answerElicitation(rt, (await card()).id, 'accept', {});
+    await sleep(50);
+    assert.match(told().join(), /approved "Let the agent use later\.example\.org in Chrome\?" Call browser_open again/);
+    S.updateSettings({ browserSites: undefined });
+    chrome.sock.destroy();
+  });
+  await test('Stop, an expired card and a withdrawn one wake nobody; an answer after a stopped tool does', async () => {
+    const chrome = await connect(status.port, { instance: 'a', tabs: [{ id: 3, title: 'Jobs', url: 'https://jobs.example.com/apply', active: true }], version: '0.4.4', on: (m) => (m.method === 'where' ? { id: 3, title: 'Jobs', url: 'https://jobs.example.com/apply', ...(m.params.upload ? { target, origin, framed } : {}) } : undefined) });
+    for (const why of ['cancelled', 'expired']) {
+      globalThis.agentBusy = true;
+      await quick(() => call('browser_upload', { paths: [file], ref: 4 }));
+      await card();
+      globalThis.agentBusy = false;
+      E.cancelElicitations(rt, why);
+      await sleep(50);
+      assert.deepEqual(told(), [], why);
+      assert.ok((await call('browser_upload', { paths: [file], ref: 4 })).isError);
+    }
+    globalThis.agentBusy = true;
+    await quick(() => call('browser_upload', { paths: [file], ref: 4 }));
+    E.answerElicitation(rt, (await card()).id, 'accept', {});
+    ORCH.userCancelled(thread.id); // Yes, then Stop before the agent used it
+    await endTurn();
+    ORCH.userSent(thread.id);
+    await endTurn();
+    assert.deepEqual(told(), [], 'Stop takes the answer back');
+    assert.match((await call('browser_upload', { paths: [file], ref: 4 })).text, /^ok/);
+    globalThis.agentBusy = true;
+    ORCH.userCancelled(thread.id); // "stop this tool" makes the chat quiet while the turn goes on
+    await quick(() => call('browser_upload', { paths: [file], ref: 4 }));
+    await endTurn();
+    E.answerElicitation(rt, (await card()).id, 'accept', {});
+    await sleep(50);
+    assert.match(told().join(), /The user approved "Upload cv\.pdf/);
+    chrome.sock.destroy();
   });
 } finally {
   B.stopBrowserBridge();

@@ -6,7 +6,7 @@ import { hasSiteRules, isLocal, siteDecision, siteOf } from '@shared/browserSite
 import { callBrowserExtension, extensionAtLeast, listBrowserTabs, saveBrowserScreenshot } from './browserBridge';
 import { checkUploads, findDownload, fmtBytes, pdfText, readUploads, saveBrowserPdf } from './browserFiles';
 import { getSettings } from './store';
-import { ANSWER_WAIT_MS, askUser, NotAnswered, notAnsweredText, withdrawQuestion, type ToolCallContext as BrowserCallContext } from './toolQuestions';
+import { ANSWER_WAIT_MS, askUser, NotAnswered, notAnsweredText, someoneWaits, WAIT_OR_END, withdrawQuestion, type ToolCallContext as BrowserCallContext } from './toolQuestions';
 
 /** Elements listed per read; the extension picks the ones nearest the visible part of the page. */
 const MAX_ELEMENTS = 150;
@@ -222,7 +222,10 @@ async function guardSite(url: string, session: string, ctx?: BrowserCallContext)
   const host = siteOf(url);
   if (decision === 'block') throw new Error(`The user blocked agents from using ${host} in Chrome (Settings → Connectors).`);
   const ok = approvedSites.get(session) ?? new Set<string>();
-  if (ok.has(host)) return false;
+  if (ok.has(host)) {
+    withdrawQuestion(`${session} site ${host}`); // answered for the whole chat: no call has to fetch that answer
+    return false;
+  }
   if (!ctx) throw new Error(`The user has not allowed ${host} yet.`);
   const yes = await askUser(
     `${session} site ${host}`,
@@ -285,30 +288,46 @@ const HANDOFF_MAX_MS = 60 * 60_000;
 interface Handoff {
   message: string;
   result: Promise<string>;
-  /** When the user answered. An answer the agent's call was no longer there to take waits for its next call. */
-  endedAt?: number;
+  /** The calls that wait for the user right now. */
+  calls: Set<BrowserCallContext>;
+  /** An answer the agent's call was no longer there to take waits this long for its next call. */
+  keepUntil?: number;
+  taken?: boolean;
 }
 const HANDOFF_KEEP_MS = 10 * 60_000;
+const HANDOFF_TOLD_KEEP_MS = 60_000; // the agent was told the answer: only a call it was already making still gets it
 const handoffs = new Map<string, Handoff>();
 
 function startHandoff(message: string, tabId: number | undefined, session: string, ctx: BrowserCallContext): Handoff {
   const ac = new AbortController();
   const params = { tabId, session };
+  const h: Handoff = { message, result: Promise.resolve(''), calls: new Set() };
+  /** The user answered: an agent that no longer waits for it is told. */
+  const answered = (result: string): string => {
+    if (!h.keepUntil && !someoneWaits(h.calls)) {
+      ctx.late?.({
+        text: `The user's answer to your browser_handoff request "${message.slice(0, 200)}": ${result} Do not call browser_handoff again for this step.`,
+        open: () => !h.taken,
+        told: () => (h.keepUntil = Date.now() + HANDOFF_TOLD_KEEP_MS),
+      });
+    }
+    return result;
+  };
   const inChrome = callBrowserExtension<{ by: string }>('handoff', { ...params, message }, HANDOFF_MAX_MS).then((r) =>
     r.by === 'user'
-      ? 'The user pressed Done in Chrome. Read the tab to see where things are.'
+      ? answered('The user pressed Done in Chrome. Read the tab to see where things are, then carry on.')
       : r.by === 'stopped'
         ? 'The user pressed Stop in Chrome. Stop using the browser and ask the user before continuing.'
         : r.by === 'closed'
           ? 'The user closed the tab.'
           : 'The request ended.',
   );
+  const said = (yes: boolean) => (yes ? 'The user says it is done. Read the tab to see where things are, then carry on.' : 'The user declined. Ask them how to go on.');
   const inChat = ctx
-    .ask({ title: 'Your turn in Chrome', rows: [{ label: 'Do this', value: message.slice(0, 400) }, { label: 'Where', value: 'The agent’s tab in the “Olympus Coder” group. There is a Done button there too.' }], action: 'Done, continue' }, ac.signal, true)
-    .then((yes) => (yes ? 'The user says it is done. Read the tab to see where things are.' : 'The user declined. Ask them how to go on.'));
-  const h: Handoff = { message, result: Promise.resolve('') };
+    .ask({ title: 'Your turn in Chrome', rows: [{ label: 'Do this', value: message.slice(0, 400) }, { label: 'Where', value: 'The agent’s tab in the “Olympus Coder” group. There is a Done button there too.' }], action: 'Done, continue' }, ac.signal, true, (yes) => void answered(said(yes)))
+    .then(said);
   h.result = Promise.race([inChrome, inChat]).finally(() => {
-    h.endedAt = Date.now();
+    h.keepUntil ??= Date.now() + HANDOFF_KEEP_MS;
     ac.abort();
     void callBrowserExtension('handoff', { ...params, end: true }, 5000).catch(() => {}); // the card in the page, if it is still there
   });
@@ -546,16 +565,24 @@ async function runBrowserTool(
     needVersion('0.4.0', { tabId, session });
     if (!ctx) throw new Error('This session cannot ask the user.');
     let h = handoffs.get(session);
-    if (!h || h.message !== message || (h.endedAt && Date.now() - h.endedAt > HANDOFF_KEEP_MS)) {
+    if (!h || h.message !== message || (h.keepUntil && Date.now() > h.keepUntil)) {
       await guardTab({ tabId, session }, true, ctx);
       h = startHandoff(message, tabId, session, ctx);
       handoffs.set(session, h);
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const pending = new Promise<null>((r) => (timer = setTimeout(() => r(null), ANSWER_WAIT_MS)));
-    const result = await Promise.race([h.result, pending]).finally(() => clearTimeout(timer));
-    if (result === null) return 'The user has not finished yet; the request stays open for them. Call browser_handoff again with the same message to keep waiting, or tell the user and end your turn.';
-    if (!ctx.closed()) handoffs.delete(session);
+    const mine = h;
+    mine.calls.add(ctx);
+    const result = await Promise.race([mine.result, pending]).finally(() => {
+      clearTimeout(timer);
+      mine.calls.delete(ctx);
+    });
+    if (result === null) return `The user has not finished yet; the request stays open for them. Call browser_handoff again with the same message ${WAIT_OR_END}`;
+    if (!ctx.closed()) {
+      mine.taken = true;
+      if (handoffs.get(session) === mine) handoffs.delete(session);
+    }
     return result;
   }
 

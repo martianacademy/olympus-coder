@@ -101,9 +101,10 @@ export async function createElicitation(params: any, signal?: AbortSignal): Prom
 /**
  * Olympus Coder itself asks the user in a chat to approve an action (e.g. an agent's add_agent tool call). The same
  * question card as an agent's elicitation, so it shows on the phone too and is never answered by "Approve all" or a
- * bypass mode. Resolves true only when the user approves; Stop, dismiss, decline or `signal` give false.
+ * bypass mode. Resolves true only when the user approves; Stop, dismiss, decline or `signal` give false;
+ * `answered` runs only when the user pressed Yes or No on the card.
  */
-export async function confirmInThread(threadId: string, confirm: ConfirmRequest, signal?: AbortSignal): Promise<boolean> {
+export async function confirmInThread(threadId: string, confirm: ConfirmRequest, signal?: AbortSignal, answered?: (yes: boolean) => void): Promise<boolean> {
   const h = host;
   if (!h?.forThread) throw new Error('Olympus Coder cannot ask in this chat right now.');
   const rt = h.forThread(threadId);
@@ -129,20 +130,21 @@ export async function confirmInThread(threadId: string, confirm: ConfirmRequest,
         h.pushItem(rt, item);
       }
       resolve(r.action === 'accept');
+      if (!why && r.action !== 'cancel') answered?.(r.action === 'accept');
     });
     signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
 /** confirmInThread that also withdraws the card when the MCP request behind it was dropped (`closed`). */
-export async function confirmUntilClosed(threadId: string, req: ConfirmRequest, closed?: () => boolean, signal?: AbortSignal): Promise<boolean> {
+export async function confirmUntilClosed(threadId: string, req: ConfirmRequest, closed?: () => boolean, signal?: AbortSignal, answered?: (yes: boolean) => void): Promise<boolean> {
   const ac = new AbortController();
   const onAbort = () => ac.abort();
   if (signal?.aborted) ac.abort();
   signal?.addEventListener('abort', onAbort, { once: true });
   const poll = closed ? setInterval(() => closed() && ac.abort(), 1000) : undefined;
   try {
-    return await confirmInThread(threadId, req, ac.signal);
+    return await confirmInThread(threadId, req, ac.signal, answered);
   } finally {
     if (poll) clearInterval(poll);
     signal?.removeEventListener('abort', onAbort);

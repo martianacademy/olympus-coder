@@ -11,7 +11,7 @@ import { appAllowed } from '@shared/computerApps';
 import { callHelper, HelperError, helperState, noteRef, restartHelper, screenAllowed, setFrontListener, whileBusy, type FrontEvent, type Idle } from './computerHelper';
 import { buildTree, clean, clip, describeNode, diffLines, isTextRole, LIST_LINES, menuLines, menuModifiers, menuPath, parseKey, printLine, sameLabel, TREE_NAMES, treeLines, typeEvents, type RawNode, type TreeLine, type TreeNode } from './computerTree';
 import { getSettings, sharedRoot } from './store';
-import { askUser, NotAnswered, notAnsweredText, type ToolCallContext } from './toolQuestions';
+import { askUser, NotAnswered, notAnsweredText, withdrawQuestion, type ToolCallContext } from './toolQuestions';
 
 export const COMPUTER_TOOL_NAMES = ['app_list', 'app_open', 'app_read', 'app_act', 'app_mouse'] as const;
 
@@ -225,7 +225,10 @@ const approved = new Map<string, Set<string>>();
 async function guardApp(a: { bundle: string; path: string; name: string }, session: string, ctx?: ToolCallContext): Promise<void> {
   // The place too: a second copy that claims the same bundle id is another app.
   const id = `${a.bundle}|${a.path || a.name}`;
-  if (appAllowed(getSettings().computerApps, appId(a), a.path) || approved.get(session)?.has(id)) return;
+  if (appAllowed(getSettings().computerApps, appId(a), a.path) || approved.get(session)?.has(id)) {
+    withdrawQuestion(`${session} app ${id}`); // answered for the whole chat: no call has to fetch that answer
+    return;
+  }
   if (!ctx) throw new Error(`The user has not allowed ${a.name} yet.`);
   const yes = await askUser(
     `${session} app ${id}`,
