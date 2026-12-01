@@ -33,6 +33,8 @@ export function ProfileButton(props: {
   /** Current agent's plan and limits, shown at the top of the menu. */
   plan?: string;
   limits?: RateLimitView[];
+  /** Shown when there is no limit to show. */
+  limitsNote?: string;
   /** The same agent's status: when its limits were read, with a refresh button. */
   limitsStatus?: AgentStatus;
 }) {
@@ -57,8 +59,8 @@ export function ProfileButton(props: {
         <div className="menu profile-menu">
           {(props.plan || props.limits?.length) && (
             <div className="profile-limits" onClick={() => (setOpen(false), props.onUsage())} style={{ cursor: 'pointer' }}>
-              {props.plan && <div className="small" style={{ fontWeight: 600, marginBottom: props.limits?.length ? 8 : 0 }}>{props.plan}</div>}
-              <LimitBars limits={props.limits} />
+              {props.plan && <div className="small" style={{ fontWeight: 600, marginBottom: props.limits?.length || props.limitsNote ? 8 : 0 }}>{props.plan}</div>}
+              {props.limits?.length ? <LimitBars limits={props.limits} /> : props.limitsNote ? <div className="small muted">{props.limitsNote}</div> : null}
               {props.limits?.length ? <LimitsFreshness status={props.limitsStatus} compact /> : null}
             </div>
           )}

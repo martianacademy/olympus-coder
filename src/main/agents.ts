@@ -767,7 +767,7 @@ limitsService.setHost({
     if (reader === 'http') {
       const env = { ...process.env, ...(agentDef(id)?.env ?? {}) };
       const r = await readOpenCodeLimits(readOpenCodeCredentials(openCodeDataDir(env)));
-      return { limits: r.limits, note: r.note, plan: r.plan, ...(r.limits.length ? {} : { empty: true }) };
+      return { limits: r.limits, note: r.note, plan: r.plan, providers: r.providers, ...(r.limits.length ? {} : { empty: true }) };
     }
     return getConn(id).probeLimits();
   },

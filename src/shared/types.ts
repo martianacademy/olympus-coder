@@ -107,6 +107,8 @@ export interface AgentStatus {
   limitsReadable?: boolean;
   /** What the last read said when there is no quota to show, e.g. "LM Studio · local model, no limits". */
   limitsNote?: string;
+  /** An agent with several provider logins (OpenCode): each provider (a limit's `group`), and what to say when it has no limit. */
+  limitProviders?: { name: string; note?: string }[];
   detail?: string;
   version?: string;
   authMethods: AuthMethodView[];

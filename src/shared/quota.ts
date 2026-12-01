@@ -61,11 +61,32 @@ export function formatLimitAmount(a: RateLimitView['amount']): string {
   return `${Math.round(a.used).toLocaleString('en-US')} of ${Math.round(a.limit).toLocaleString('en-US')} requests`;
 }
 
+const PROVIDER_NAME: Record<string, string> = { 'opencode-go': 'OpenCode Go', opencode: 'OpenCode Zen', 'github-copilot': 'GitHub Copilot', openrouter: 'OpenRouter', anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google' };
+/** A provider id as OpenCode writes it, in words: the `group` of that provider's limits. */
+export const providerName = (id: string) => PROVIDER_NAME[id.toLowerCase()] ?? id;
+
+/** The provider an OpenCode / Olympus CLI model id carries: `opencode-go/…`, `github-copilot/…`, `openrouter/…`. */
+const providerOf = (model: string): string | undefined => {
+  const at = model.indexOf('/');
+  return at > 0 ? providerName(model.slice(0, at)) : undefined;
+};
+
+/**
+ * The limits that count for a chat. An agent with several provider logins (OpenCode) has limits per provider: with
+ * `model` known, only those of the model's own provider (and that provider's name and note), never another one's.
+ */
+export function limitsForModel(status: AgentStatus | undefined, model?: string): { plan?: string; limits: RateLimitView[]; note?: string } {
+  const provider = status?.limitProviders && model ? providerOf(model) : undefined;
+  if (!provider) return { plan: status?.plan, limits: status?.limits ?? [], note: status?.limitsNote };
+  const limits = (status?.limits ?? []).filter((l) => l.group === provider);
+  const note = status?.limitProviders?.find((p) => p.name === provider)?.note;
+  return { plan: provider, limits, note: note ?? (limits.length ? undefined : `${provider} · no quota reported`) };
+}
+
 function modelGroupOf(model?: string): string | undefined {
   if (!model) return undefined;
-  // OpenCode / Olympus CLI model ids carry their provider: `openrouter/…`, `github-copilot/…`.
-  if (/^openrouter\//i.test(model)) return 'OpenRouter';
-  if (/^github-copilot\//i.test(model)) return 'GitHub Copilot';
+  const provider = providerOf(model);
+  if (provider && /^(OpenCode Go|OpenCode Zen|OpenRouter|GitHub Copilot)$/.test(provider)) return provider;
   if (/gemini/i.test(model)) return 'Gemini';
   if (/claude|gpt|opus|sonnet|haiku|o[134]/i.test(model)) return 'Claude & GPT';
   return undefined;

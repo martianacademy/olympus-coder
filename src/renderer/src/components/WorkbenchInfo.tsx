@@ -12,6 +12,7 @@ import { FreshContextButton } from './FreshContextButton';
 import { McpStatusSection } from './McpStatusSection';
 import { usePromptQueue } from '../promptQueueApi';
 import { SessionStats } from './TokenStats';
+import { limitsForModel } from '../quota';
 import { LimitBars, LimitsFreshness } from './Usage';
 import { VerifyGateSection } from './VerifyGateSection';
 import { WorktreeSection } from './WorktreeSection';
@@ -151,6 +152,7 @@ export function InfoPanel(props: {
   const shownOutputs = allOutputs ? outputs : outputs.slice(0, OUTPUTS_SHOWN);
 
   const model = props.session?.configOptions.find((o) => o.category === 'model');
+  const quota = limitsForModel(props.agentStatus, model?.currentValue);
 
   return (
     <div className="info-panel">
@@ -190,11 +192,11 @@ export function InfoPanel(props: {
           />
         </div>
       )}
-      {(props.agentStatus?.plan || props.agentStatus?.limits?.length) && (
-        <div className="info-section">
-          <div className="info-title">Plan{props.agentStatus?.plan ? ` · ${props.agentStatus.plan}` : ''}</div>
-          {props.agentStatus?.limits?.length ? <LimitBars limits={props.agentStatus.limits} /> : <div className="small muted">{props.agentStatus?.limitsNote ?? 'This agent does not report its limits.'}</div>}
-          {props.agentStatus?.limits?.length && props.agentStatus.limitsNote ? <div className="small muted">{props.agentStatus.limitsNote}</div> : null}
+      {(quota.plan || quota.limits.length > 0) && (
+        <div className="info-section" data-testid="info-plan">
+          <div className="info-title">Plan{quota.plan ? ` · ${quota.plan}` : ''}</div>
+          {quota.limits.length ? <LimitBars limits={quota.limits} /> : <div className="small muted">{quota.note ?? 'This agent does not report its limits.'}</div>}
+          {quota.limits.length && quota.note ? <div className="small muted">{quota.note}</div> : null}
           <LimitsFreshness status={props.agentStatus} agentName={props.agentDef?.name} />
         </div>
       )}

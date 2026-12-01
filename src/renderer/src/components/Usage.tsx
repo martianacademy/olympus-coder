@@ -42,10 +42,10 @@ export function ContextMeter({ usage, onClick }: { usage?: ContextUsage; onClick
 export function Meter({ value, label, right }: { value: number; label: React.ReactNode; right?: React.ReactNode }) {
   return (
     <div className="meter">
-      <div className="row small" style={{ marginBottom: 4 }}>
+      {/* A long right part goes under the label as one line instead of breaking into a narrow column. */}
+      <div className="row small" style={{ marginBottom: 4, flexWrap: 'wrap', rowGap: 2 }}>
         <span>{label}</span>
-        <span className="spacer" />
-        <span className="muted">{right}</span>
+        <span className="muted" style={{ marginLeft: 'auto', textAlign: 'right' }}>{right}</span>
       </div>
       <div className="meter-track">
         <div className={`meter-fill ${level(value)}`} style={{ width: `${Math.max(1.5, value * 100)}%` }} />

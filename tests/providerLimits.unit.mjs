@@ -3,8 +3,7 @@
 //   reading OpenCode's saved logins (v2 `opencode.db` credential table, v1 `auth.json`);
 // - Olympus CLI: its local `/status` text and the proposed `/usage` limits contract;
 // - agent kind detection, `formatLimitLine` with amounts, and the service storing the honest note.
-// Fixtures marked REAL are trimmed copies of replies seen on 2026-11-18; the Copilot quota_snapshots fixture follows
-// the shape community tools document for this undocumented endpoint (not seen live: the account here has no plan).
+// Fixtures marked REAL are trimmed copies of replies seen on 2026-11-18 (OpenCode Go and Copilot Pro+: 2026-12-01).
 // Files: src/main/providerLimits.ts, src/main/limitProbe.ts, src/main/limitsService.ts, src/shared/quota.ts.
 // Run: node tests/providerLimits.unit.mjs
 import { registerHooks } from 'node:module';
@@ -66,7 +65,21 @@ const OR_KEY = {
 const OR_CREDITS = { data: { total_credits: 155, total_usage: 145.493593927 } };
 // REAL: copilot_internal/user for a Copilot account without an active plan (personal fields removed).
 const COPILOT_LOCKED = { access_type_sku: 'billing_locked', chat_enabled: false, copilot_plan: 'individual', can_upgrade_plan: false };
-// Community-documented shape (not seen live).
+// REAL: OpenCode Go GET /inference/go/v1/usage (2026-12-01).
+const GO = { usage: { rolling: { status: 'ok', percent: 1, resetsAt: '2026-12-01T13:16:46.000Z' }, weekly: { status: 'ok', percent: 4, resetsAt: '2026-12-07T00:00:00.000Z' }, monthly: { status: 'ok', percent: 49, resetsAt: '2026-12-24T07:15:31.000Z' } } };
+// REAL: copilot_internal/user of a Pro+ account (2026-12-01, personal fields removed).
+const COPILOT_PLUS = {
+  access_type_sku: 'plus_yearly_subscriber_quota',
+  chat_enabled: true,
+  copilot_plan: 'individual_pro',
+  quota_reset_date: '2027-01-01',
+  quota_snapshots: {
+    chat: { percent_remaining: 100, unlimited: true, remaining: 0, entitlement: 0 },
+    premium_interactions: { overage_count: 0, overage_permitted: false, percent_remaining: 100, quota_remaining: 1500, unlimited: false, has_quota: true, remaining: 1500, entitlement: 1500 },
+  },
+  quota_reset_date_utc: '2027-01-01T00:00:00.000Z',
+};
+// Community-documented shape (a smaller plan, not seen live).
 const COPILOT_PRO = {
   copilot_plan: 'individual',
   quota_reset_date: '2026-12-01',
@@ -148,13 +161,14 @@ await test('OpenCode: saved logins from the v2 credential table (active rows onl
     const ins = db.prepare('INSERT INTO credential VALUES (?,?,?,?,?,?,?,?,?)');
     ins.run('a', 'openrouter', 'OpenRouter', JSON.stringify({ type: 'key', key: 'sk-or-test' }), null, null, 1, 1, 2);
     ins.run('b', 'opencode', 'Personal', JSON.stringify({ type: 'oauth', refresh: 'r-old' }), null, null, 0, 1, 3);
-    ins.run('c', 'opencode', 'Personal', JSON.stringify({ type: 'oauth', refresh: 'r-new' }), null, null, 1, 1, 1);
+    ins.run('c', 'opencode', 'Personal', JSON.stringify({ type: 'oauth', refresh: 'r-new', access: 'a-new', metadata: { server: 'https://console.opencode.ai', orgID: 'org_1' } }), null, null, 1, 1, 1);
     db.close();
     writeFileSync(join(dir, 'auth.json'), JSON.stringify({ 'github-copilot': { type: 'oauth', refresh: 'gho_x', access: 'gho_y' }, openrouter: { type: 'api', key: 'ignored-db-wins' } }));
     const creds = pl.readOpenCodeCredentials(dir);
     const by = Object.fromEntries(creds.map((c) => [c.integration, c]));
     assert.equal(by.openrouter.key, 'sk-or-test');
     assert.equal(by.opencode.refresh, 'r-new', 'inactive login skipped');
+    assert.deepEqual([by.opencode.access, by.opencode.org, by.opencode.server], ['a-new', 'org_1', 'https://console.opencode.ai']);
     assert.equal(by['github-copilot'].refresh, 'gho_x');
     assert.deepEqual(pl.readOpenCodeCredentials(join(dir, 'missing')), []);
   } finally {
@@ -213,6 +227,102 @@ await test('Quota: a used-up provider limit blocks only that provider\'s models 
   assert.equal(quota.quotaState(st, 'openrouter/~deepseek/deepseek-v4-flash-latest').out, true);
   const only = await pl.readOpenCodeLimits([creds[1]], { now: NOW, fetch: async (url) => ({ status: 200, body: url.endsWith('/key') ? { data: {} } : spent }) });
   assert.equal(quota.quotaState({ ...st, limits: only.limits }).out, true, 'the only provider used up: the agent is out');
+});
+
+// ---------------------------------------------------------------- OpenCode Go, and the limits of the chosen model
+const CONSOLE = { integration: 'opencode', type: 'oauth', refresh: 'r', access: 'console-secret', org: 'org_1', server: 'https://console.opencode.ai' };
+/** Answers by URL and notes every call. */
+const web = (go, log = []) => [
+  async (url, headers) => {
+    log.push([url, headers]);
+    if (url.includes('/go/')) return typeof go === 'function' ? go() : go;
+    if (url.includes('copilot_internal')) return { status: 200, body: COPILOT_PLUS };
+    if (url.endsWith('/api/v1/key')) return { status: 200, body: OR_KEY };
+    if (url.endsWith('/api/v1/credits')) return { status: 200, body: OR_CREDITS };
+    return { status: 404, body: null };
+  },
+  log,
+];
+const status = (r) => ({ id: 'opencode', state: 'ready', authMethods: [], hasApiKey: false, canLogout: false, limits: r.limits, limitsNote: r.note, limitProviders: r.providers, plan: r.plan });
+
+await test('OpenCode Go: the real usage reply → 5-hour, weekly, monthly with their reset; used up → rejected; junk → nothing', () => {
+  const l = pl.parseOpenCodeGo(GO);
+  assert.deepEqual(l.map((x) => [x.label, x.utilization, x.resetsAt, x.group]), [
+    ['OpenCode Go · 5-hour', 0.01, Date.UTC(2026, 11, 1, 13, 16, 46), 'OpenCode Go'],
+    ['OpenCode Go · weekly', 0.04, Date.UTC(2026, 11, 7), 'OpenCode Go'],
+    ['OpenCode Go · monthly', 0.49, Date.UTC(2026, 11, 24, 7, 15, 31), 'OpenCode Go'],
+  ]);
+  assert.equal(pl.parseOpenCodeGo({ usage: { weekly: { status: 'rate-limited', percent: 100, resetsAt: '2026-12-07T00:00:00.000Z' } } })[0].status, 'rejected');
+  for (const junk of [null, {}, { usage: {} }, { usage: { rolling: { percent: 'x' } } }, 'html']) assert.deepEqual(pl.parseOpenCodeGo(junk), []);
+});
+
+await test('Copilot Pro+: the real reply → 0 of 1,500 premium requests', () => {
+  const [p] = pl.parseCopilotUser(COPILOT_PLUS).limits;
+  assert.deepEqual([p.utilization, p.amount, p.resetsAt], [0, { used: 0, limit: 1500, unit: 'requests' }, Date.UTC(2027, 0, 1)]);
+});
+
+await test('OpenCode Go: read with the Console login and its workspace, next to Zen, Copilot and OpenRouter', async () => {
+  const [fetch, log] = web({ status: 200, body: GO });
+  const r = await pl.readOpenCodeLimits([{ integration: 'github-copilot', refresh: 'gho_x' }, CONSOLE, { integration: 'openrouter', key: 'k' }], { fetch, now: NOW });
+  const go = log.filter(([u]) => u.includes('opencode.ai'));
+  assert.equal(go.length, 1);
+  assert.deepEqual(go[0], ['https://opencode.ai/inference/go/v1/usage', { Authorization: 'Bearer console-secret', 'x-opencode-org-id': 'org_1' }]);
+  assert.ok(log.filter(([u]) => !u.includes('opencode.ai')).every(([, h]) => !JSON.stringify(h).includes('console-secret')), 'the token goes to opencode.ai only');
+  assert.equal(r.plan, 'GitHub Copilot · OpenCode Go · OpenCode Zen · OpenRouter');
+  assert.equal(r.note, 'OpenCode Zen · no quota reported');
+  assert.equal(r.limits.filter((l) => l.group === 'OpenCode Go').length, 3);
+});
+
+await test('OpenCode Go: a login without Go is not a line of its own; an expired one, an error and a refusal say so', async () => {
+  const read = (go, creds = [CONSOLE]) => pl.readOpenCodeLimits(creds, { fetch: web(go)[0], now: NOW });
+  const none = await read({ status: 403, body: { type: 'error', error: { type: 'EntitlementError', message: 'OpenCode Go subscription required.' } } });
+  assert.deepEqual([none.plan, none.note, none.limits], ['OpenCode Zen', 'OpenCode Zen · no quota reported', []]);
+  assert.equal(quota.limitsForModel(status(none), 'opencode-go/glm-5.3').note, 'OpenCode Go · no subscription');
+  assert.match((await read({ status: 403, body: { error: { type: 'api_error' } } })).providers[0].note, /access denied/);
+  assert.match((await read({ status: 401, body: null })).note, /^OpenCode Go · login expired; OpenCode Zen/);
+  await assert.rejects(read({ status: 500, body: null }), /OpenCode Go.*HTTP 500/, 'the only source failed: the service tries again later');
+  const half = await read(() => { throw new Error('offline'); }, [CONSOLE, { integration: 'openrouter', key: 'k' }]);
+  assert.match(half.note, /OpenCode Go · read failed/);
+  assert.ok(half.limits.some((l) => l.group === 'OpenRouter'));
+});
+
+await test('OpenCode Go: the token is never sent anywhere but opencode.ai; a Go key wins over the Console login', async () => {
+  for (const server of ['https://console.example.com', 'http://opencode.ai', 'https://opencode.ai.example.com', 'not a url']) {
+    const [fetch, log] = web({ status: 200, body: GO });
+    const r = await pl.readOpenCodeLimits([{ ...CONSOLE, server }], { fetch, now: NOW });
+    assert.deepEqual([log.length, r.limits.length], [0, 0], server);
+  }
+  for (const creds of [[CONSOLE, { integration: 'opencode-go', type: 'api', key: 'go-key' }], [{ integration: 'opencode-go', type: 'api', key: 'go-key' }, CONSOLE]]) {
+    const [fetch, log] = web({ status: 200, body: GO });
+    const r = await pl.readOpenCodeLimits(creds, { fetch, now: NOW });
+    assert.deepEqual(log.map(([, h]) => h), [{ Authorization: 'Bearer go-key' }]);
+    assert.equal(r.limits.length, 3, 'shown once');
+  }
+});
+
+await test('The chosen model decides which limits show: Go, Zen, Copilot, OpenRouter, or a provider without any', async () => {
+  const st = status(await pl.readOpenCodeLimits([{ integration: 'github-copilot', refresh: 'g' }, CONSOLE, { integration: 'openrouter', key: 'k' }], { fetch: web({ status: 200, body: GO })[0], now: NOW }));
+  const show = (m) => { const v = quota.limitsForModel(st, m); return [v.plan, v.limits.map((l) => l.window).join(), v.note]; };
+  assert.deepEqual(show('opencode-go/deepseek-v4.1-flash'), ['OpenCode Go', 'opencode_go_rolling,opencode_go_weekly,opencode_go_monthly', undefined]);
+  assert.deepEqual(show('opencode/deepseek-v4.1-flash-free'), ['OpenCode Zen', '', 'OpenCode Zen · no quota reported']);
+  assert.deepEqual(show('github-copilot/claude-opus-4.8'), ['GitHub Copilot', 'copilot_premium', undefined]);
+  assert.deepEqual(show('openrouter/~deepseek/deepseek-v4-flash-latest'), ['OpenRouter', 'openrouter_key,openrouter_free_daily,openrouter_credits', undefined]);
+  assert.deepEqual(show('lmstudio/qwen3'), ['lmstudio', '', 'lmstudio · no quota reported']);
+  const all = quota.limitsForModel(st, undefined);
+  assert.deepEqual([all.limits.length, all.plan], [7, st.plan], 'no model known: every provider');
+  const claude = { ...st, id: 'claude', plan: 'Claude Max', limitProviders: undefined, limitsNote: undefined };
+  assert.equal(quota.limitsForModel(claude, 'opus').limits, claude.limits, 'other agents: one plan for all models');
+  assert.equal(quota.limitsForModel(claude, 'anthropic/claude-opus').plan, 'Claude Max');
+  assert.deepEqual(quota.limitsForModel(undefined, 'x/y'), { plan: undefined, limits: [], note: undefined });
+});
+
+await test('Quota: Go used up blocks Go models only, also when the Console login is the only one', async () => {
+  const usedUp = { usage: { ...GO.usage, rolling: { status: 'rate-limited', percent: 100, resetsAt: new Date(Date.now() + 3_600_000).toISOString() } } };
+  const st = status(await pl.readOpenCodeLimits([CONSOLE], { fetch: web({ status: 200, body: usedUp })[0] }));
+  assert.equal(quota.quotaState(st, 'opencode-go/glm-5.3').out, true);
+  assert.equal(quota.quotaState(st, 'opencode/deepseek-v4.1-flash-free').out, false);
+  assert.equal(quota.quotaState(st, 'github-copilot/claude-opus-4.8').out, false);
+  assert.equal(quota.quotaState(st).out, false);
 });
 
 // ---------------------------------------------------------------- Olympus CLI
@@ -299,7 +409,7 @@ await test('Service: an http read stores limits, plan and the note; never needs 
     mayStart: () => false,
     read: async () => {
       reads++;
-      return { limits: pl.parseOpenRouterKey(OR_KEY, NOW), note: 'OpenCode Zen · no quota reported', plan: 'OpenCode Zen · OpenRouter' };
+      return { limits: pl.parseOpenRouterKey(OR_KEY, NOW), note: 'OpenCode Zen · no quota reported', plan: 'OpenCode Zen · OpenRouter', providers: [{ name: 'OpenRouter' }] };
     },
     patch: (_id, p) => Object.assign(a, p),
   };
@@ -310,6 +420,7 @@ await test('Service: an http read stores limits, plan and the note; never needs 
   assert.equal(a.limits.length, 2);
   assert.equal(a.limitsNote, 'OpenCode Zen · no quota reported');
   assert.equal(a.plan, 'OpenCode Zen · OpenRouter');
+  assert.deepEqual(a.limitProviders, [{ name: 'OpenRouter' }]);
   assert.equal(a.limitsReadable, true);
   s.turnEnded('opencode');
   await new Promise((r) => setTimeout(r, 20));

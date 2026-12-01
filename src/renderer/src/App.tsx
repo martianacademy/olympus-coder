@@ -588,6 +588,7 @@ export default function App() {
             allThreads={allThreads}
             agentDefs={agentDefs}
             currentAgentStatus={agents.statuses[currentAgent]}
+            currentModel={(active ? session?.configOptions.find((o) => o.category === 'model')?.currentValue : undefined) ?? settings?.agentDefaults?.[currentAgent]?.model}
             profile={profile}
             lockEnabled={state.lock.enabled}
             maxEffortEnabled={maxEffortEnabled}

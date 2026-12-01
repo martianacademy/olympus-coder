@@ -35,6 +35,8 @@ export interface LimitsReadResult {
   unavailable?: boolean;
   /** An honest line for what has no quota, e.g. "LM Studio · local model, no limits" (shown instead of "not reported"). */
   note?: string;
+  /** See AgentStatus.limitProviders. */
+  providers?: AgentStatus['limitProviders'];
 }
 
 export interface LimitsHost {
@@ -208,6 +210,7 @@ export class LimitsService {
           // A read with nothing to report keeps the numbers a turn brought, but is still a fresh check.
           ...(r.limits.length ? { limits: r.limits } : {}),
           limitsNote: r.note,
+          limitProviders: r.providers,
           limitsAt: this.now(),
           ...(r.plan ? { plan: r.plan } : {}),
         });

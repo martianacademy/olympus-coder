@@ -5,6 +5,7 @@ import { keys } from '../platform';
 import { useOverlayScrollbar } from '../scrollActivity';
 import '../sidebar.css';
 import { ChatThreadLists, ModeSwitch } from './ChatNav';
+import { limitsForModel } from '../quota';
 import { ProfileButton } from './Profile';
 import type { SettingsTab } from './Settings';
 import { Sidebar } from './Sidebar';
@@ -26,6 +27,8 @@ export interface AppSidebarProps {
   allThreads: ThreadMeta[];
   agentDefs: Record<string, AgentDef>;
   currentAgentStatus?: AgentStatus;
+  /** The model in use: an agent with several providers shows that provider's limits. */
+  currentModel?: string;
   profile: UserProfile;
   lockEnabled: boolean;
   maxEffortEnabled?: boolean;
@@ -75,6 +78,7 @@ export const AppSidebar = memo(function AppSidebar(props: AppSidebarProps) {
     profile,
     lockEnabled,
   } = props;
+  const quota = limitsForModel(currentAgentStatus, props.currentModel);
 
   // Stable between renders, so the sidebar's fold pruning and reveal effects run only when the lists change.
   const codeThreads = useMemo(() => Object.fromEntries(Object.entries(threads).map(([k, v]) => [k, v.filter((t) => modeOf(t) === 'code')])), [threads]);
@@ -275,8 +279,9 @@ export const AppSidebar = memo(function AppSidebar(props: AppSidebarProps) {
               props.onSelectPage('usage');
               closeIfDrawer();
             }}
-            plan={currentAgentStatus?.plan}
-            limits={currentAgentStatus?.limits}
+            plan={quota.plan}
+            limits={quota.limits}
+            limitsNote={quota.note}
             limitsStatus={currentAgentStatus}
             onMemory={() => {
               closeIfDrawer();
@@ -299,6 +304,7 @@ export const AppSidebar = memo(function AppSidebar(props: AppSidebarProps) {
   a.allThreads === b.allThreads &&
   a.agentDefs === b.agentDefs &&
   a.currentAgentStatus === b.currentAgentStatus &&
+  a.currentModel === b.currentModel &&
   a.profile === b.profile &&
   a.lockEnabled === b.lockEnabled &&
   Boolean(a.onLocateProject) === Boolean(b.onLocateProject),

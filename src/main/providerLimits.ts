@@ -5,13 +5,16 @@
 //   (documented: account credits).
 // - GitHub Copilot: `GET api.github.com/copilot_internal/user` (UNDOCUMENTED, the endpoint Copilot's own editors
 //   use): `quota_snapshots.premium_interactions` + `quota_reset_date`. Accounts without a plan return no snapshot.
-// - OpenCode Zen (OpenCode Console login): no usage or balance API exists, so it is reported as such.
+// - OpenCode Go (OpenCode Console login or a Go key): `GET opencode.ai/inference/go/v1/usage` (documented:
+//   5-hour, weekly and monthly limit in percent).
+// - OpenCode Zen (the same Console login): no usage or balance API exists, so it is reported as such.
 // Electron-free so tests/limits.unit.mjs can run the parsers on plain Node.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import type { RateLimitView } from '@shared/types';
+import type { AgentStatus, RateLimitView } from '@shared/types';
+import { providerName } from '@shared/quota';
 
 export interface ProviderLimitsResult {
   limits: RateLimitView[];
@@ -19,6 +22,8 @@ export interface ProviderLimitsResult {
   note?: string;
   /** The providers the agent is logged in to, e.g. "GitHub Copilot · OpenCode Zen · OpenRouter". */
   plan?: string;
+  /** The same providers one by one, with their own line when they have no limit to show. */
+  providers: NonNullable<AgentStatus['limitProviders']>;
 }
 
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
@@ -126,6 +131,33 @@ export function parseCopilotUser(body: any): { limits: RateLimitView[]; note?: s
   return { limits: [], note: 'GitHub Copilot · no quota reported' };
 }
 
+const GO_WINDOWS = [
+  ['rolling', '5-hour'],
+  ['weekly', 'weekly'],
+  ['monthly', 'monthly'],
+] as const;
+
+/** OpenCode Go `usage` → its three limits. `partial`: a used-up Go leaves Zen's models (the same login) usable. */
+export function parseOpenCodeGo(body: any): RateLimitView[] {
+  const out: RateLimitView[] = [];
+  for (const [key, label] of GO_WINDOWS) {
+    const w = body?.usage?.[key];
+    const pct = num(w?.percent);
+    if (pct === undefined) continue;
+    const reset = typeof w.resetsAt === 'string' ? Date.parse(w.resetsAt) : NaN;
+    out.push({
+      window: `opencode_go_${key}`,
+      label: `OpenCode Go · ${label}`,
+      utilization: clamp01(pct / 100),
+      ...(Number.isFinite(reset) ? { resetsAt: reset } : {}),
+      ...(w.status === 'rate-limited' ? { status: 'rejected' } : {}),
+      group: 'OpenCode Go',
+      partial: true,
+    });
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ OpenCode's saved logins
 
 export interface OpenCodeCredential {
@@ -136,6 +168,30 @@ export interface OpenCodeCredential {
   /** OAuth: Copilot's GitHub token sits in `refresh`. */
   refresh?: string;
   access?: string;
+  /** OpenCode Console: the workspace, and the server the login belongs to. */
+  org?: string;
+  server?: string;
+}
+
+const credential = (integration: string, v: any): OpenCodeCredential => ({
+  integration,
+  type: v?.type,
+  key: v?.key,
+  refresh: v?.refresh,
+  access: v?.access,
+  ...(typeof v?.metadata?.orgID === 'string' ? { org: v.metadata.orgID } : {}),
+  ...(typeof v?.metadata?.server === 'string' ? { server: v.metadata.server } : {}),
+});
+
+/** A login of opencode.ai itself (not of a Console the user hosts): only opencode.ai may get its token. */
+function onOpenCodeAi(c: OpenCodeCredential): boolean {
+  if (!c.server) return true;
+  try {
+    const u = new URL(c.server);
+    return u.protocol === 'https:' && /^(console\.)?opencode\.ai$/.test(u.host);
+  } catch {
+    return false;
+  }
 }
 
 /** OpenCode's data folder: `$XDG_DATA_HOME/opencode`, else `~/.local/share/opencode` (on every platform). */
@@ -160,8 +216,7 @@ export function readOpenCodeCredentials(dir = openCodeDataDir()): OpenCodeCreden
           const id = String(r.integration_id ?? '');
           if (!id || r.active === 0 || out.has(id)) continue;
           try {
-            const v = JSON.parse(String(r.value));
-            out.set(id, { integration: id, type: v?.type, key: v?.key, refresh: v?.refresh, access: v?.access });
+            out.set(id, credential(id, JSON.parse(String(r.value))));
           } catch {
             /* a row that isn't JSON: not a login we can use */
           }
@@ -175,16 +230,13 @@ export function readOpenCodeCredentials(dir = openCodeDataDir()): OpenCodeCreden
   if (existsSync(auth)) {
     try {
       const j = JSON.parse(readFileSync(auth, 'utf8'));
-      for (const [id, v] of Object.entries<any>(j ?? {})) if (!out.has(id)) out.set(id, { integration: id, type: v?.type, key: v?.key, refresh: v?.refresh, access: v?.access });
+      for (const [id, v] of Object.entries<any>(j ?? {})) if (!out.has(id)) out.set(id, credential(id, v));
     } catch {
       /* unreadable auth.json: the db (if any) still counts */
     }
   }
   return [...out.values()];
 }
-
-const PROVIDER_NAME: Record<string, string> = { 'github-copilot': 'GitHub Copilot', opencode: 'OpenCode Zen', openrouter: 'OpenRouter', anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google' };
-const providerName = (id: string) => PROVIDER_NAME[id] ?? id;
 
 export type FetchJson = (url: string, headers: Record<string, string>) => Promise<{ status: number; body: any }>;
 
@@ -209,17 +261,42 @@ export async function readOpenCodeLimits(creds: OpenCodeCredential[], opts: { fe
   const get = opts.fetch ?? fetchJson;
   const now = opts.now ?? Date.now();
   const limits: RateLimitView[] = [];
-  const notes: string[] = [];
+  const providers: ProviderLimitsResult['providers'] = [];
   const errors: string[] = [];
   let sources = 0;
-  for (const c of creds) {
+  const say = (id: string, note: string) => providers.push({ name: providerName(id), note });
+  const failed = (id: string, e: any) => {
+    errors.push(`${providerName(id)}: ${e?.message ?? e}`);
+    say(id, `${providerName(id)} · read failed`);
+  };
+  let goRead = false;
+  const readGo = async (c: OpenCodeCredential) => {
+    if (goRead) return;
+    goRead = true;
+    const token = c.access ?? c.key;
+    if (!token || !onOpenCodeAi(c)) return say('opencode-go', 'OpenCode Go · no quota reported');
+    sources++;
+    try {
+      const r = await get('https://opencode.ai/inference/go/v1/usage', { Authorization: `Bearer ${token}`, ...(c.org ? { 'x-opencode-org-id': c.org } : {}) });
+      if (r.status === 401) return say('opencode-go', 'OpenCode Go · login expired');
+      if (r.status === 403) return say('opencode-go', r.body?.error?.type === 'EntitlementError' ? 'OpenCode Go · no subscription' : 'OpenCode Go · access denied');
+      if (r.status !== 200) throw new Error(`OpenCode Go returned HTTP ${r.status}`);
+      const go = parseOpenCodeGo(r.body);
+      limits.push(...go);
+      providers.push({ name: 'OpenCode Go', ...(go.length ? {} : { note: 'OpenCode Go · no quota reported' }) });
+    } catch (e: any) {
+      failed('opencode-go', e);
+    }
+  };
+  // A key of its own for Go wins over the Console login, whichever order OpenCode saved them in.
+  for (const c of [...creds].sort((a, b) => Number(b.integration === 'opencode-go') - Number(a.integration === 'opencode-go'))) {
     if (c.integration === 'openrouter' && c.key) {
       sources++;
       try {
         const auth = { Authorization: `Bearer ${c.key}` };
         const key = await get('https://openrouter.ai/api/v1/key', auth);
         if (key.status === 401 || key.status === 403) {
-          notes.push('OpenRouter · saved key was refused');
+          say('openrouter', 'OpenRouter · saved key was refused');
           continue;
         }
         if (key.status !== 200) throw new Error(`OpenRouter /key returned HTTP ${key.status}`);
@@ -227,38 +304,45 @@ export async function readOpenCodeLimits(creds: OpenCodeCredential[], opts: { fe
         const credits = await get('https://openrouter.ai/api/v1/credits', auth).catch(() => null);
         const cr = credits?.status === 200 ? parseOpenRouterCredits(credits.body) : undefined;
         if (cr) limits.push(cr);
+        providers.push({ name: 'OpenRouter' });
       } catch (e: any) {
-        errors.push(`OpenRouter: ${e?.message ?? e}`);
+        failed('openrouter', e);
       }
     } else if (c.integration === 'github-copilot' && (c.refresh || c.access)) {
       sources++;
       try {
         const r = await get('https://api.github.com/copilot_internal/user', { Authorization: `token ${c.refresh || c.access}` });
         if (r.status === 401) {
-          notes.push('GitHub Copilot · login expired');
+          say('github-copilot', 'GitHub Copilot · login expired');
           continue;
         }
         if (r.status !== 200) throw new Error(`GitHub Copilot returned HTTP ${r.status}`);
         const p = parseCopilotUser(r.body);
         limits.push(...p.limits);
-        if (p.note) notes.push(p.note);
+        providers.push({ name: 'GitHub Copilot', ...(p.note ? { note: p.note } : {}) });
       } catch (e: any) {
-        errors.push(`GitHub Copilot: ${e?.message ?? e}`);
+        failed('github-copilot', e);
       }
+    } else if (c.integration === 'opencode-go') {
+      await readGo(c);
     } else if (c.integration === 'opencode') {
-      // OpenCode Console documents no usage or balance API; free models have no published quota we can read.
-      notes.push('OpenCode Zen · no quota reported');
+      await readGo(c);
+      // Zen itself: OpenCode Console documents no usage or balance API; free models have no published quota we can read.
+      say('opencode', 'OpenCode Zen · no quota reported');
     } else {
-      notes.push(`${providerName(c.integration)} · no quota reported`);
+      say(c.integration, `${providerName(c.integration)} · no quota reported`);
     }
   }
   if (sources && errors.length === sources && !limits.length) throw new Error(errors.join('; '));
-  for (const e of errors) notes.push(`${e.split(':')[0]} · read failed`);
-  const plan = creds.length ? creds.map((c) => providerName(c.integration)).join(' · ') : undefined;
+  // For a view of all providers: every OpenCode login could have Go, so one without it is not worth a line.
+  const mine = providers.filter((p) => !p.note?.startsWith('OpenCode Go · no '));
+  const notes = mine.flatMap((p) => (p.note ? [p.note] : []));
+  const plan = mine.map((p) => p.name).join(' · ');
   return {
     // With more than one login, a used-up provider leaves the others usable: never mark the whole agent out.
     limits: creds.length > 1 ? limits.map((l) => ({ ...l, partial: true })) : limits,
     ...(!creds.length ? { note: 'No provider login saved in OpenCode' } : notes.length ? { note: notes.join('; ') } : {}),
     ...(plan ? { plan } : {}),
+    providers,
   };
 }
