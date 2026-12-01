@@ -15,6 +15,7 @@ import type { McpServerStatusView } from '@shared/acpConfig';
 import { searchDocs, toolsOnDemandFor, type SearchDoc } from '@shared/toolSearch';
 import { agentEnv, spawnable, which } from './env';
 import { INIT, httpRpc, recordConnectorCheck, slug, viewConnector } from './connectors';
+import type { ConnectorView } from '@shared/types';
 import { listSkills } from './skills';
 import { getSettings } from './store';
 
@@ -55,10 +56,13 @@ class Conn {
 
   readonly id: string;
   readonly server: string;
+  /** What it was started with: an edited connector gets a new Conn. */
+  readonly setup: string;
 
-  constructor(id: string, server: string) {
+  constructor(id: string, server: string, setup: string) {
     this.id = id;
     this.server = server;
+    this.setup = setup;
   }
 
   connect(): Promise<void> {
@@ -92,6 +96,8 @@ class Conn {
       const cmd = spawnable(which(v.command) ?? v.command, v.args ?? []);
       const proc = spawn(cmd.command, cmd.args, { env: agentEnv(v.env), stdio: ['pipe', 'pipe', 'pipe'] });
       this.proc = proc;
+      this.buf = '';
+      proc.stdin?.on('error', () => {}); // it ended or closed its input: the exit handler or the timeout says so
       proc.on('exit', (code) => this.lost(`It stopped (code ${code}).`));
       proc.on('error', (e) => this.lost(`Could not start ${v.command}: ${e.message}`));
       proc.stderr?.on('data', (d: Buffer) => {
@@ -123,7 +129,19 @@ class Conn {
     const v = viewConnector(this.id);
     if (!v) throw new Error('This connector was removed.');
     if (v.transport === 'http' && v.url) {
-      const r = await httpRpc(v.url, v.headers, { jsonrpc: '2.0', id: this.nextId++, method, params }, this.session, timeoutMs);
+      const url = v.url;
+      const session = this.session;
+      const send = () => httpRpc(url, v.headers, { jsonrpc: '2.0', id: this.nextId++, method, params }, this.session, timeoutMs);
+      const r = await send().catch(async (e: any) => {
+        // The server was restarted or dropped the session (404; some say 400), so nothing ran: sign on and send again.
+        if (method !== 'tools/call' || !session || (e?.status !== 404 && e?.status !== 400)) throw e;
+        if (this.session === session) {
+          this.session = undefined; // calls that fail at the same time wait for this one sign-on
+          this.ready = undefined;
+        }
+        await this.connect();
+        return send();
+      });
       if (r.reply?.error) throw new Error(r.reply.error.message ?? `${method} failed`);
       return r.reply?.result;
     }
@@ -209,19 +227,33 @@ function hubConnectors(agentId: string): { id: string; server: string; transport
     .map((d) => ({ id: d.id, server: slug(d.name), transport: d.transport === 'http' ? ('http' as const) : ('stdio' as const) }));
 }
 
+const setupOf = (v?: ConnectorView) => JSON.stringify([v?.transport, v?.command, v?.args, v?.url, v?.env, v?.headers]);
+
 function connFor(id: string, server: string): Conn {
   let c = conns.get(id);
-  if (!c || c.server !== server) {
+  const setup = setupOf(viewConnector(id));
+  if (!c || c.server !== server || c.setup !== setup) {
     c?.close();
-    c = new Conn(id, server);
+    c = new Conn(id, server, setup);
     conns.set(id, c);
   }
   return c;
 }
 
+/** Stops the connectors that were turned off or removed. */
+function prune(): void {
+  const on = new Set(getSettings().connectors.filter((d) => d.enabled && !d.needsSignIn).map((d) => d.id));
+  for (const [id, c] of conns) {
+    if (on.has(id)) continue;
+    c.close();
+    conns.delete(id);
+  }
+}
+
 /** Starts this agent's connectors in the background, so the first search finds them ready. */
 export function warmHub(agentId: string): void {
   if (!hubEnabledFor(agentId)) return;
+  prune();
   for (const h of hubConnectors(agentId)) void connFor(h.id, h.server).connect().catch(() => {});
 }
 
@@ -245,6 +277,7 @@ const within = <T>(p: Promise<T>, ms: number) => Promise.race([p, new Promise<vo
 
 /** Everything searchable for this agent: its connectors' tools (started if needed) and the enabled shared skills. */
 async function searchable(agentId: string): Promise<{ docs: SearchDoc[]; schemas: Map<string, any>; notReady: string[] }> {
+  prune();
   const hs = hubConnectors(agentId);
   const cs = hs.map((h) => connFor(h.id, h.server));
   await within(Promise.allSettled(cs.map((c) => c.connect())), SEARCH_WAIT_MS);

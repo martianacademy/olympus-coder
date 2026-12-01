@@ -161,6 +161,7 @@ function testStdio(v: ConnectorView): Promise<Tools> {
       else resolve(tools!);
     };
     const timer = setTimeout(() => done(new Error(`No answer within 45 s.${stderr.length ? `\n${stderr.slice(-6).join('\n')}` : ''}`)), 45_000);
+    proc.stdin.on('error', () => {}); // it ended or closed its input: the exit handler or the timeout says so
     const send = (m: any) => proc.stdin.write(`${JSON.stringify(m)}\n`);
     proc.on('error', (e) => done(new Error(`Could not start ${v.command}: ${e.message}`)));
     proc.on('exit', (code) => done(new Error(`The server exited (code ${code}).${stderr.length ? `\n${stderr.slice(-6).join('\n')}` : ''}`)));
@@ -201,7 +202,7 @@ export async function httpRpc(url: string, headers: Record<string, string>, msg:
   });
   const sid = res.headers.get('mcp-session-id') ?? session;
   if (res.status === 202 || msg.id === undefined) return { session: sid };
-  if (!res.ok) throw new Error(`HTTP ${res.status}${res.status === 401 ? ' — check the auth header' : ''}`);
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}${res.status === 401 ? ' — check the auth header' : ''}`), { status: res.status });
   const text = await res.text();
   if ((res.headers.get('content-type') ?? '').includes('text/event-stream')) {
     for (const line of text.split('\n')) {

@@ -107,6 +107,7 @@ function runOnce(v: { command: string; args: string[]; env: Record<string, strin
       else resolve({ tools: tools!, authUrl });
     };
     const timer = setTimeout(() => done(new Error('No sign-in within 5 minutes.')), timeoutMs);
+    proc.stdin.on('error', () => {}); // it ended or closed its input: the exit handler or the timeout says so
     const send = (m: any) => proc.stdin.write(`${JSON.stringify(m)}\n`);
     proc.on('error', (e) => done(new Error(`Could not start ${v.command}: ${e.message}`)));
     proc.on('exit', (code, signal) => done(new Error(signal === 'SIGTERM' ? 'Sign-in cancelled.' : `It stopped (code ${code}).${stderr.length ? `\n${stderr.slice(-4).join('\n')}` : ''}`)));
