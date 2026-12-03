@@ -869,6 +869,8 @@ export interface AppState {
   platform: string;
   home: string;
   version: string;
+  /** The OS's regional setting (date and clock style). Unset for a phone: it uses its own. */
+  locale?: string;
   /** True only when `OLYMPUS_MAX_EFFORT_ENABLED=1` is set in the main process environment. */
   maxEffortEnabled?: boolean;
 }

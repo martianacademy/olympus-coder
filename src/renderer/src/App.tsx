@@ -23,6 +23,7 @@ const Onboarding = lazy(() => import('./components/Onboarding').then((m) => ({ d
 const Workbench = lazy(() => import('./components/Workbench').then((m) => ({ default: m.Workbench })));
 import { OpenFileContext, RunCommandContext } from './fileLinks';
 import { isRemoteBrowser, useResponsiveShell } from './responsive';
+import { setSystemLocale } from './systemLocale';
 import { setActiveThread } from './threadStatus';
 import { doneOpening, markOpening } from './openingThread';
 import { useAppSync } from './useAppSync';
@@ -217,6 +218,7 @@ export default function App() {
 
   const loadAll = useCallback(async () => {
     const s = await api.state();
+    setSystemLocale(s.locale);
     setState(s);
     if (s.lock.locked || !s.settings.onboarded) return;
     await loadAgents();

@@ -384,7 +384,7 @@ export function ThemeEditor({ theme, onChange, compact }: { theme: ThemeSettings
               </div>
             </div>
             <div className="field grow">
-              <label>Message times</label>
+              <label>Time beside the agent name</label>
               <div className="seg" data-testid="show-msg-times">
                 <button className={!t.showMessageTimes ? 'active' : ''} onClick={() => set({ showMessageTimes: false })}>
                   Hidden

@@ -125,6 +125,7 @@ export async function remoteCall(method: string, args: unknown): Promise<{ ok: b
       // behind the Mac's local `LockScreen` or first-run desktop `Onboarding`.
       const value: AppState = {
         ...raw,
+        locale: undefined,
         lock: { ...raw.lock, locked: false },
         settings: { ...raw.settings, onboarded: true },
       };

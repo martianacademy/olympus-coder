@@ -245,6 +245,7 @@ function appState(): AppState {
     platform: process.platform,
     home: homedir(),
     version: app.getVersion(),
+    locale: app.getSystemLocale(),
     maxEffortEnabled: MAX_EFFORT_ENABLED,
   };
 }

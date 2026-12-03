@@ -1,9 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDownRight, ArrowUpRight, Brain, Clock, Coins, Database, DatabaseZap, Sigma } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Brain, CalendarClock, Clock, Coins, Database, DatabaseZap, Sigma } from 'lucide-react';
 import type { AgentDef, ContextUsage, PromptUsage, ReplyUsage, Thread } from '@shared/types';
+import { messageTime, messageTimeFull } from '@shared/messageTime';
 import { contextLimit, type ModelTags } from '@shared/modelTags';
 import { contextLevel } from '../contextLevel';
 import { AgentLogo } from '../logos';
+import { systemLocale } from '../systemLocale';
 import { fmtCost, fmtTokens } from './Usage';
 
 const exact = (n: number) => n.toLocaleString();
@@ -40,8 +42,18 @@ export function PromptChip({ usage }: { usage: PromptUsage }) {
   );
 }
 
-/** Under an agent reply: tokens written, time taken, cost. */
-export function ReplyChip({ usage }: { usage: ReplyUsage }) {
+/** Under a message: the date and time it was written. Hover for the full date. */
+export function TimeChip({ ts }: { ts: number }) {
+  return (
+    <span className="tok-chip" data-testid="time-chip" title={messageTimeFull(ts, systemLocale())}>
+      <CalendarClock size={12} />
+      {messageTime(ts, systemLocale())}
+    </span>
+  );
+}
+
+/** Under an agent reply: tokens written, time taken, cost, and when it was written. */
+export function ReplyChip({ usage, ts }: { usage: ReplyUsage; ts: number }) {
   return (
     <span className="tok-chips">
       <span className="tok-chip has-card" data-testid="reply-chip">
@@ -72,6 +84,7 @@ export function ReplyChip({ usage }: { usage: ReplyUsage }) {
           {fmtCost(usage.cost)}
         </span>
       )}
+      <TimeChip ts={ts} />
     </span>
   );
 }

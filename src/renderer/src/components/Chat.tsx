@@ -30,7 +30,7 @@ import { ContextResetRow } from './FreshContextButton';
 import { Markdown, normalizeMath } from './ChatMarkdown';
 import { MessageParts } from './RichContent';
 import { MsgActions } from './MsgActions';
-import { PromptChip, ReplyChip, SessionStatsButton } from './TokenStats';
+import { PromptChip, ReplyChip, SessionStatsButton, TimeChip } from './TokenStats';
 import { TurnBar } from './TurnChanges';
 import { WorkGroup } from './WorkGroup';
 import { BackgroundBar, WorkingIndicator } from './Working';
@@ -401,15 +401,13 @@ const Item = memo(function Item({
             ))}
           <div className="row msg-foot" style={{ gap: 6 }}>
             {item.usage && <PromptChip usage={item.usage} />}
+            <TimeChip ts={item.ts} />
             {item.contextAttached && (
               <span className="small muted row" style={{ gap: 4 }} title="Shared memory (and the earlier conversation, if any) was sent to the agent with this message">
                 <Brain size={12} /> shared context attached
               </span>
             )}
             {!compact && <MsgActions text={item.text} attachments={item.attachments} onFork={() => onFork(item.id)} align="end" secondOpinion={{ threadId, itemId: item.id, agentId: item.agentId, agentDefs }} />}
-            <span className="msg-time" data-testid="msg-time">
-              {new Date(item.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </span>
             <SentTicks delivery={item.delivery} agentName={def?.name ?? item.agentId} />
           </div>
         </div>
@@ -420,9 +418,11 @@ const Item = memo(function Item({
         <div className="msg-wrap">
           <div className="msg-meta">
             {def && <AgentLogo def={def} />} {def?.name}
-            <span className="msg-time" data-testid="msg-time">
-              {new Date(item.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </span>
+            {(!item.usage || isQuotaMessage(item.text)) && (
+              <span className="msg-time" data-testid="msg-time">
+                {new Date(item.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            )}
           </div>
           {isQuotaMessage(item.text) ? (
             <div className="notice-card">
@@ -435,7 +435,7 @@ const Item = memo(function Item({
             </div>
           )}
           <div className="row msg-foot" style={{ gap: 6 }}>
-            {item.usage && !isQuotaMessage(item.text) && <ReplyChip usage={item.usage} />}
+            {item.usage && !isQuotaMessage(item.text) && <ReplyChip usage={item.usage} ts={item.ts} />}
             {!compact && <MsgActions text={item.text} onFork={() => onFork(item.id)} align="start" />}
           </div>
         </div>

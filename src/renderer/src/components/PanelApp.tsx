@@ -6,6 +6,7 @@ import type { AgentDef, AgentStatus, AppState, DeskEvents, Project, SessionView,
 import { api, onEvent } from '../api';
 import { parseWorktreeProjectId, workspaceProjectId } from '@shared/worktree';
 import { clearableMeta } from '@shared/threadTree';
+import { setSystemLocale } from '../systemLocale';
 import { applyTheme, onSystemThemeChange } from '../theme';
 import { addTerminal } from '../terminalBus';
 import { Workbench, type WorkbenchHandle } from './Workbench';
@@ -38,6 +39,7 @@ export function PanelApp({ tool, url }: { tool: PanelTool; url?: string }) {
   /** Which project / chat to show: the main window's current code chat, else the last one the app opened. */
   const boot = useCallback(async () => {
     const s = await api.state();
+    setSystemLocale(s.locale);
     setState(s);
     if (s.lock.locked || !s.settings.onboarded) return;
     const [agents, reported] = await Promise.all([api.agents(), api.panels.context().catch(() => null)]);

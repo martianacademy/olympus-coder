@@ -55,6 +55,7 @@ export const app = {
     appName = n;
   },
   getVersion: () => PKG_VERSION,
+  getSystemLocale: () => Intl.DateTimeFormat().resolvedOptions().locale,
   getAppPath: () => PKG_ROOT,
   getPath: (name: string) => {
     if (name === 'userData') {
