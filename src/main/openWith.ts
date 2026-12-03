@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { shell } from 'electron';
+import { buildSpawn } from './acpTerminals';
 import { spawnable, which } from './env';
 import { inside } from './files';
 
@@ -78,8 +79,14 @@ export function openInEditor(projectId: string, rel: string, editorId: string): 
     const app = hit.launch.app;
     return new Promise((res, rej) => execFile('/usr/bin/open', ['-a', app, target], (err) => (err ? rej(new Error(`Could not open ${hit.spec.name}: ${err.message}`)) : res())));
   }
-  const run = spawnable(hit.launch.cli, [target]);
-  const child = spawn(run.command, run.args, { detached: true, stdio: 'ignore', windowsHide: true });
+  // Windows: editor CLIs are usually `.cmd` shims run through cmd.exe, so the path must be escaped for it
+  // (a project file named `a&calc.txt` would otherwise run `calc`).
+  let file: string;
+  let args: string[];
+  let verbatim: boolean | undefined;
+  if (process.platform === 'win32') ({ file, args, verbatim } = buildSpawn(hit.launch.cli, [target], { platform: 'win32', shell: '', comspec: process.env.ComSpec, resolved: hit.launch.cli }));
+  else ({ command: file, args } = spawnable(hit.launch.cli, [target]));
+  const child = spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: verbatim });
   child.unref();
   return new Promise((res, rej) => {
     child.once('error', (err) => rej(new Error(`Could not open ${hit.spec.name}: ${err.message}`)));

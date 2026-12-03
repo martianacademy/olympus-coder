@@ -1,6 +1,6 @@
 // Unit tests: ACP client fs + terminal methods (src/main/acpClientFs.ts, acpTerminals.ts, editorBuffers.ts).
 // Run: node tests/acpClient.unit.mjs   (Node ≥ 23 strips the TypeScript types itself; no Electron needed)
-import { registerHooks } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync, symlinkSync, existsSync, readFileSync, rmSync, realpathSync } from 'node:fs';
@@ -465,9 +465,30 @@ await test('buildSpawn: Unix shell line, Unix argv, Windows cmd line, exe, .cmd 
   const shim = T.buildSpawn('npm', ['run', 'a&b'], { platform: 'win32', shell: '', resolved: 'C:\\p\\node_modules\\.bin\\npm.cmd' });
   assert.equal(shim.file, 'cmd.exe');
   assert.equal(shim.verbatim, true);
-  assert.equal(shim.args[3], '"C:\\p\\node_modules\\.bin\\npm.cmd ^^^"run^^^" ^^^"a^^^&b^^^""');
+  assert.deepEqual(shim.args.slice(0, 5), ['/d', '/e:on', '/v:off', '/s', '/c']);
+  assert.equal(shim.args[5], '""C:\\p\\node_modules\\.bin\\npm.cmd" "run" "a&b""');
   const plain = T.buildSpawn('tool', ['x y'], { platform: 'win32', shell: '', resolved: 'C:\\t\\tool.bat' });
-  assert.equal(plain.args[3], '"C:\\t\\tool.bat ^"x^ y^""');
+  assert.equal(plain.args[5], '""C:\\t\\tool.bat" "x y""');
+});
+await test('buildSpawn: Windows cmd.exe escaping matches cross-spawn 7.1.2 (no %VAR%, no batch re-parse, no line breaks)', () => {
+  // The reference: the cross-spawn copy the app ships (pinned to 7.1.2, which fixed batch-file command injection).
+  const CS = createRequire(import.meta.url)(`${APP}/node_modules/cross-spawn/lib/util/escape.js`);
+  const nasty = ['a&calc', '%PATH%', 'x y', 'q"&calc&"', 'trail\\', 'back\\"quote', '^!(x)|<y>;,`*?', '%%cd:~,%', '\\\\server\\share\\a b\\'];
+  const line = (spec) => spec.args[5].slice(1, -1);
+  const bat = T.buildSpawn('tool', nasty, { platform: 'win32', shell: '', comspec: 'cmd.exe', resolved: 'C:\\t\\tool.cmd' });
+  assert.equal(line(bat), [CS.batchCommand('C:\\t\\tool.cmd'), ...nasty.map(CS.batchArgument)].join(' '));
+  assert.ok(line(bat).includes(' "a&calc" '), 'batch files get quotes only, no ^ (it would be eaten before %* re-parses)');
+  // Unresolved names that are not batch files: ^-escaped and quoted, like cross-spawn's plain cmd.exe path.
+  const other = T.buildSpawn('tool', nasty, { platform: 'win32', shell: '', comspec: 'cmd.exe' });
+  assert.equal(line(other), [CS.command('tool'), ...nasty.map(CS.argument)].join(' '));
+  assert.ok(line(bat).includes(' "%%cd:~,%PATH%%cd:~,%" '), '%PATH% is broken up so cmd.exe cannot expand it');
+  // Windows ignores trailing dots / spaces, so "x.cmd. " is still a batch file.
+  assert.equal(line(T.buildSpawn('x', ['a&b'], { platform: 'win32', shell: '', resolved: 'C:\\x.cmd. ' })), `${CS.batchCommand('C:\\x.cmd. ')} "a&b"`);
+  // CR / LF end a cmd.exe command and cannot be escaped: refused.
+  assert.throws(() => T.buildSpawn('tool', ['a\r\ncalc'], { platform: 'win32', shell: '' }), /line breaks/);
+  assert.throws(() => T.buildSpawn('tool', ['ok'], { platform: 'win32', shell: '', resolved: 'C:\\t\\to\nol.cmd' }), /line breaks/);
+  // .exe still runs directly with the raw arguments (Node quotes them; no cmd.exe involved).
+  assert.deepEqual(T.buildSpawn('git', ['a&b', '%PATH%'], { platform: 'win32', shell: '', resolved: 'C:\\git.exe' }).args, ['a&b', '%PATH%']);
 });
 await test('posixShell: POSIX-style $SHELL kept, others fall back to bash/sh', () => {
   assert.equal(T.posixShell({ SHELL: '/bin/zsh' }), existsSync('/bin/zsh') ? '/bin/zsh' : existsSync('/bin/bash') ? '/bin/bash' : '/bin/sh');
