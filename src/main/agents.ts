@@ -297,7 +297,7 @@ class AgentConn {
     return env;
   }
 
-  spawnSpec(extraArgs: string[] = []): { command: string; args: string[]; env: Record<string, string> } {
+  spawnSpec(extraArgs: string[] = []): { command: string; args: string[]; env: Record<string, string>; windowsVerbatimArguments?: boolean } {
     const base: Record<string, string> = { OLYMPUS_SHARED_DIR: sharedRoot(), ...(this.def.env ?? {}), ...this.secretEnv() };
     const cli = this.def.builtin ? installedCli(this.def.id) : null;
     if (cli) base[CLI[this.def.id].envVar] = cli;
@@ -335,7 +335,7 @@ class AgentConn {
       }
     }
     const spec = this.spawnSpec();
-    const proc = spawn(spec.command, spec.args, { env: spec.env, cwd: homedir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const proc = spawn(spec.command, spec.args, { env: spec.env, cwd: homedir(), stdio: ['pipe', 'pipe', 'pipe'], windowsVerbatimArguments: spec.windowsVerbatimArguments });
     this.proc = proc;
     this.stderr = [];
     this.mcpNames = new Set();
@@ -661,7 +661,7 @@ class AgentConn {
     }
     if (this.def.id === 'codex' && which('codex')) {
       const cmd = spawnable(which('codex')!, ['login', 'status']);
-      const ok = await new Promise<boolean>((res) => execFile(cmd.command, cmd.args, { env: agentEnv(), timeout: 15_000 }, (err) => res(!err)));
+      const ok = await new Promise<boolean>((res) => execFile(cmd.command, cmd.args, { env: agentEnv(), timeout: 15_000, windowsVerbatimArguments: cmd.windowsVerbatimArguments }, (err) => res(!err)));
       if (this.status.hasApiKey) return 'ok';
       return ok ? 'ok' : 'needs-login';
     }

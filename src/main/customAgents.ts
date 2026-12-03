@@ -56,7 +56,7 @@ export function probeAcp(command: string, args: string[], env: Record<string, st
   if (!resolved) return Promise.reject(new Error(`"${command}" was not found (check the path or your PATH).`));
   const spec = spawnable(resolved, args);
   return new Promise((resolve, reject) => {
-    const proc = spawn(spec.command, spec.args, { env: agentEnv(env), cwd: homedir(), stdio: ['pipe', 'pipe', 'pipe'] });
+    const proc = spawn(spec.command, spec.args, { env: agentEnv(env), cwd: homedir(), stdio: ['pipe', 'pipe', 'pipe'], windowsVerbatimArguments: spec.windowsVerbatimArguments });
     let out = '';
     let err = '';
     let done = false;

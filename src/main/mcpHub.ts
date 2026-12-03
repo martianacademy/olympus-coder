@@ -94,7 +94,7 @@ class Conn {
       await httpRpc(v.url, v.headers, { jsonrpc: '2.0', method: 'notifications/initialized' }, this.session);
     } else if (v.command) {
       const cmd = spawnable(which(v.command) ?? v.command, v.args ?? []);
-      const proc = spawn(cmd.command, cmd.args, { env: agentEnv(v.env), stdio: ['pipe', 'pipe', 'pipe'] });
+      const proc = spawn(cmd.command, cmd.args, { env: agentEnv(v.env), stdio: ['pipe', 'pipe', 'pipe'], windowsVerbatimArguments: cmd.windowsVerbatimArguments });
       this.proc = proc;
       this.buf = '';
       proc.stdin?.on('error', () => {}); // it ended or closed its input: the exit handler or the timeout says so

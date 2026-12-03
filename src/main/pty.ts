@@ -33,12 +33,13 @@ function loadNodePty(): typeof NodePty | null {
 function spawnFallbackPty(
   command: string,
   args: string[],
-  opts: { cwd: string; env: Record<string, string> },
+  opts: { cwd: string; env: Record<string, string>; windowsVerbatimArguments?: boolean },
 ): PtyLike {
   const child: ChildProcessWithoutNullStreams = spawnChild(command, args, {
     cwd: opts.cwd,
     env: opts.env,
     stdio: 'pipe',
+    windowsVerbatimArguments: opts.windowsVerbatimArguments,
   });
   const dataListeners: ((d: string) => void)[] = [];
   const exitListeners: ((ev: { exitCode: number; signal?: number }) => void)[] = [];
@@ -105,7 +106,7 @@ export function stripLeadingZshEolMark(data: string): string {
 }
 
 export function startPty(
-  spec: { command: string; args: string[]; env: Record<string, string>; cwd?: string; cols?: number; rows?: number },
+  spec: { command: string; args: string[]; env: Record<string, string>; cwd?: string; cols?: number; rows?: number; windowsVerbatimArguments?: boolean },
   emit: Emit,
   /** `signal` is set when the process was killed by one (POSIX; node-pty then reports exit code 0). */
   onExit: (code: number, signal?: number) => void,
@@ -115,14 +116,17 @@ export function startPty(
   const rows = Math.max(5, spec.rows ?? 24);
   const ptyMod = loadNodePty();
   let p: PtyLike;
+  const fallback = { cwd: spec.cwd ?? homedir(), env: spec.env, windowsVerbatimArguments: spec.windowsVerbatimArguments };
+  // Pre-escaped cmd.exe arguments (spawnable): node-pty takes a string as the command line as is, an array it re-quotes.
+  const ptyArgs = spec.windowsVerbatimArguments && process.platform === 'win32' ? spec.args.join(' ') : spec.args;
   if (ptyMod) {
     try {
-      p = ptyMod.spawn(spec.command, spec.args, { name: 'xterm-256color', cols, rows, cwd: spec.cwd ?? homedir(), env: spec.env });
+      p = ptyMod.spawn(spec.command, ptyArgs, { name: 'xterm-256color', cols, rows, cwd: spec.cwd ?? homedir(), env: spec.env });
     } catch {
-      p = spawnFallbackPty(spec.command, spec.args, { cwd: spec.cwd ?? homedir(), env: spec.env });
+      p = spawnFallbackPty(spec.command, spec.args, fallback);
     }
   } else {
-    p = spawnFallbackPty(spec.command, spec.args, { cwd: spec.cwd ?? homedir(), env: spec.env });
+    p = spawnFallbackPty(spec.command, spec.args, fallback);
   }
   ptys.set(id, p);
   scrollback.set(id, '');

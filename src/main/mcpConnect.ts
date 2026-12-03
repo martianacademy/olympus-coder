@@ -91,7 +91,7 @@ const aliases = new Map<string, string>();
 function runOnce(v: { command: string; args: string[]; env: Record<string, string> }, timeoutMs: number, key: string): Promise<{ tools: Tools; authUrl?: string }> {
   return new Promise((resolve, reject) => {
     const cmd = spawnable(which(v.command) ?? v.command, v.args);
-    const proc = spawn(cmd.command, cmd.args, { env: agentEnv(v.env), stdio: ['pipe', 'pipe', 'pipe'] });
+    const proc = spawn(cmd.command, cmd.args, { env: agentEnv(v.env), stdio: ['pipe', 'pipe', 'pipe'], windowsVerbatimArguments: cmd.windowsVerbatimArguments });
     running.set(key, proc);
     const stderr: string[] = [];
     let authUrl: string | undefined;

@@ -151,7 +151,7 @@ export const INIT = { protocolVersion: '2025-06-18', capabilities: {}, clientInf
 function testStdio(v: ConnectorView): Promise<Tools> {
   return new Promise((resolve, reject) => {
     const cmd = spawnable(which(v.command!) ?? v.command!, v.args ?? []);
-    const proc = spawn(cmd.command, cmd.args, { env: agentEnv(v.env), stdio: ['pipe', 'pipe', 'pipe'] });
+    const proc = spawn(cmd.command, cmd.args, { env: agentEnv(v.env), stdio: ['pipe', 'pipe', 'pipe'], windowsVerbatimArguments: cmd.windowsVerbatimArguments });
     const stderr: string[] = [];
     let buf = '';
     const done = (err?: Error, tools?: Tools) => {

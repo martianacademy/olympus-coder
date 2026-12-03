@@ -168,7 +168,7 @@ async function loadOfficialRegistry(): Promise<RegistryAgent[]> {
 function version(bin: string): Promise<string | undefined> {
   return new Promise((resolve) => {
     const c = spawnable(bin, ['--version']);
-    execFile(c.command, c.args, { env: agentEnv(), timeout: 4000 }, (err, out) => resolve(err ? undefined : String(out).trim().split('\n')[0].slice(0, 60)));
+    execFile(c.command, c.args, { env: agentEnv(), timeout: 4000, windowsVerbatimArguments: c.windowsVerbatimArguments }, (err, out) => resolve(err ? undefined : String(out).trim().split('\n')[0].slice(0, 60)));
   });
 }
 

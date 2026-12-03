@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
+import { cmdSpawn, isBatchFile } from './winCmd';
 
 /**
  * When the host's first `node` on PATH is missing, crashes (e.g. a broken Homebrew dylib link aborting with
@@ -101,13 +102,16 @@ export function which(bin: string): string | null {
 }
 
 /**
+ * How to spawn `command args`; pass `windowsVerbatimArguments` on to `spawn` / `execFile` / the pty.
  * Windows can't start .cmd / .bat files directly (npm-installed CLIs are usually .cmd shims): run them
- * through cmd.exe. On POSIX, when the host `node` is broken and our Electron Node shim is active, run `npx` / `npm`
+ * through cmd.exe, every argument escaped (`winCmd.ts`), so `&`, `|`, `%VAR%` in an argument stay literal.
+ * On POSIX, when the host `node` is broken and our Electron Node shim is active, run `npx` / `npm`
  * scripts directly through the shim so even hardcoded shebangs cannot hit a broken system `node`.
  */
-export function spawnable(command: string, args: string[]): { command: string; args: string[] } {
-  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(command)) {
-    return { command: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', command, ...args] };
+export function spawnable(command: string, args: string[]): { command: string; args: string[]; windowsVerbatimArguments?: boolean } {
+  if (process.platform === 'win32' && isBatchFile(command)) {
+    const s = cmdSpawn(command, args, process.env.ComSpec);
+    return { command: s.file, args: s.args, windowsVerbatimArguments: true };
   }
   if (process.platform !== 'win32' && nodeShimExe && /(?:^|\/)(npx|npm)$/.test(command)) {
     const resolved = which(command) ?? command;
