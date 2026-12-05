@@ -21,7 +21,7 @@ const { commandTip } = await import(`${APP}/src/renderer/src/cmdFormat.ts`);
 
 // The command from the screenshot (shortened body, same shape: cd && mkdir && python3 - <<'PY' … PY).
 const SCRIPT = [
-  "cd /Users/suru.martian/Documents/marsnext/phobos && mkdir -p training-data/clean_language/tinystories training-data/clean_language/smol_smoltalk && python3 -u - <<'PY'",
+  "cd /Users/dev/Documents/projects/demo-model && mkdir -p training-data/clean_language/tinystories training-data/clean_language/smol_smoltalk && python3 -u - <<'PY'",
   'import time',
   'from pathlib import Path',
   'from huggingface_hub import hf_hub_download',
@@ -53,7 +53,7 @@ test('commandTip: a whole script becomes its first line + how many lines follow'
   const tip = commandTip(SCRIPT);
   assert.equal(tip.split('\n').length, 1, 'one line');
   assert.ok(tip.length <= 120 + ' … (+11 lines)'.length, `short: ${tip.length}`);
-  assert.match(tip, /^cd \/Users\/suru\.martian\/Documents\/marsnext\/phobos && mkdir/);
+  assert.match(tip, /^cd \/Users\/dev\/Documents\/projects\/demo-model && mkdir/);
   assert.match(tip, /… \(\+11 lines\)$/, 'blank lines are not counted');
 });
 test('commandTip: a short one-line command is unchanged', () => {
