@@ -111,6 +111,23 @@ function fakeHost(opts = {}) {
       h.cancels++;
       h.endTurn();
     },
+    // Open question / permission cards of this chat (agents.ts waitingOnUser / closeOpenCards).
+    waitingOnUser: () => h.busy && h.cards > 0,
+    closeOpenCards: async () => {
+      const n = h.cards;
+      h.cards = 0;
+      h.log.push(`closed ${n}`);
+      if (h.closeEndsTurn) h.endTurn();
+      return n;
+    },
+  };
+  h.cards = 0;
+  h.closeEndsTurn = false;
+  h.log = [];
+  const steer0 = h.hostObj.steer;
+  h.hostObj.steer = async (t, text, a) => {
+    h.log.push(`steer ${text} (cards open: ${h.cards})`);
+    return steer0(t, text, a);
   };
   Q.initPromptQueue(h.hostObj);
   return h;
@@ -382,6 +399,103 @@ await test('attachments travel with a queued message', async () => {
   h.endTurn();
   await tick();
   assert.deepEqual(h.thread.items[0].attachments, files);
+});
+
+await test('open card + steering agent: plain Enter closes the card first, then steers the message in (no Stop)', async () => {
+  const h = fakeHost({ canSteer: true });
+  h.busy = true;
+  h.cards = 1;
+  Q.submit(h.thread.id, 'use option B');
+  await tick();
+  assert.deepEqual(h.log, ['closed 1', 'steer use option B (cards open: 0)']);
+  assert.deepEqual(h.steered, ['use option B']);
+  assert.equal(h.cancels, 0);
+  assert.equal(h.thread.queue, undefined);
+  const u = h.thread.items.at(-1);
+  assert.equal(u.delivery.via, 'steer');
+  assert.equal(u.delivery.state, 'delivered');
+  agentOut(h, 'ok, B');
+  assert.equal(u.delivery.state, 'seen', 'seen once the agent reacts after it');
+});
+
+await test('open card + steering agent: "Send now" also closes the card before steering', async () => {
+  const h = fakeHost({ canSteer: true });
+  h.busy = true;
+  Q.submit(h.thread.id, 'later');
+  h.cards = 2;
+  assert.equal(await Q.sendNow(h.thread.id, h.thread.queue[0].id), 'steered');
+  assert.deepEqual(h.log, ['closed 2', 'steer later (cards open: 0)']);
+});
+
+await test('open card + agent without steering: card closed, turn NOT stopped, message goes out when the turn ends', async () => {
+  const h = fakeHost({ canSteer: false });
+  h.busy = true;
+  h.cards = 1;
+  assert.equal(Q.submit(h.thread.id, 'do X instead'), 'queued');
+  await tick();
+  assert.deepEqual(h.log, ['closed 1']);
+  assert.equal(h.cancels, 0);
+  assert.deepEqual(h.sent, []);
+  assert.equal(h.thread.queue.length, 1);
+  h.endTurn();
+  await tick();
+  assert.deepEqual(h.sent, ['do X instead']);
+  assert.equal(h.thread.queue, undefined);
+});
+
+await test('open card + agent without steering: a pressed "Send now" closes the card and still stops the turn', async () => {
+  const h = fakeHost({ canSteer: false });
+  h.busy = true;
+  Q.submit(h.thread.id, 'stop and do Y');
+  h.cards = 1;
+  assert.equal(await Q.sendNow(h.thread.id, h.thread.queue[0].id), 'interrupting');
+  assert.deepEqual(h.log, ['closed 1']);
+  assert.equal(h.cancels, 1);
+  await tick();
+  assert.deepEqual(h.sent, ['stop and do Y']);
+  assert.equal(h.thread.queue, undefined);
+});
+
+await test('closing the card ends the turn (e.g. a refused ExitPlanMode): the message goes as the next prompt, not steered', async () => {
+  const h = fakeHost({ canSteer: true });
+  h.busy = true;
+  h.cards = 1;
+  h.closeEndsTurn = true;
+  Q.submit(h.thread.id, 'keep planning, but smaller');
+  await tick();
+  assert.deepEqual(h.steered, []);
+  assert.deepEqual(h.sent, ['keep planning, but smaller']);
+  assert.equal(h.thread.items.at(-1).delivery.via, 'prompt');
+  assert.equal(h.thread.queue, undefined);
+});
+
+await test('messages not from the user (enqueue: app notices, sub-session results) never close the cards', async () => {
+  const h = fakeHost({ canSteer: true });
+  h.busy = true;
+  h.cards = 1;
+  Q.enqueue(h.thread.id, 'sub-session finished', [], { fromApp: true });
+  Q.enqueue(h.thread.id, 'from the orchestrator', [], { fromAgent: { name: 'x' } });
+  await tick();
+  assert.equal(h.cards, 1);
+  assert.deepEqual(h.log, []);
+  assert.deepEqual(h.steered, []);
+  assert.equal(h.thread.queue.length, 2);
+  // Nor does the queue sending them at the turn end.
+  h.cards = 1;
+  h.busy = false;
+  Q.onTurnEnd(h.thread.id);
+  await tick();
+  assert.deepEqual(h.log, []);
+});
+
+await test('no open card: plain Enter while busy still just queues, even for a steering agent', async () => {
+  const h = fakeHost({ canSteer: true });
+  h.busy = true;
+  assert.equal(Q.submit(h.thread.id, 'next'), 'queued');
+  await tick();
+  assert.deepEqual(h.steered, []);
+  assert.deepEqual(h.log, []);
+  assert.equal(h.thread.queue.length, 1);
 });
 
 await test('observe never throws on odd payloads', () => {

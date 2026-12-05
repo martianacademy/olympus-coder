@@ -386,7 +386,13 @@ function AnsweredCard({ item, agentName, compact }: { item: AskItem; agentName: 
   } else {
     icon = item.resolved === 'expired' ? <Clock size={14} className="muted" /> : <CircleSlash size={14} className="muted" />;
     outcome =
-      item.resolved === 'declined' ? (item.mode === 'url' || item.confirm ? 'Declined' : 'Skipped') : item.resolved === 'withdrawn' ? 'No longer needed' : item.resolved === 'expired' ? 'Expired' : 'Dismissed';
+      item.resolved === 'declined'
+        ? item.mode === 'url' || item.confirm
+          ? 'Declined'
+          : 'Skipped'
+        : item.resolved === 'replied'
+          ? `${item.mode === 'url' || item.confirm ? 'Declined' : 'Skipped'} — you replied in the chat`
+          : item.resolved === 'withdrawn' ? 'No longer needed' : item.resolved === 'expired' ? 'Expired' : 'Dismissed';
   }
   const question = item.message || (item.mode === 'url' ? 'Open a link' : 'Question');
   return (

@@ -30,6 +30,8 @@ export function startPromptQueue(emit: Emit, emitQueue: EmitQueue): void {
     canSteer: (threadId) => agents.canSteer(threadId),
     steer: (threadId, text, attachments) => agents.steerPrompt(threadId, text, attachments),
     cancel: (threadId) => agents.cancel(threadId),
+    waitingOnUser: (threadId) => agents.waitingOnUser(threadId),
+    closeOpenCards: (threadId) => agents.closeOpenCards(threadId),
   });
   agents.setTurnEndListener(onTurnEnd);
 }

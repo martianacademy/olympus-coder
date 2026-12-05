@@ -168,6 +168,13 @@ export function cancelElicitations(rt: ElicitRuntime, why: ElicitResolution = 'c
   for (const finish of [...rt.pendingElicits.values()]) finish({ action: 'cancel' }, why);
 }
 
+/** The user sent a message in the chat instead of answering: open questions are declined, marked `replied`. */
+export function closeElicitationsAsReplied(rt: ElicitRuntime): number {
+  const open = [...rt.pendingElicits.values()];
+  for (const finish of open) finish({ action: 'decline' }, 'replied');
+  return open.length;
+}
+
 /** Handler for `elicitation/complete`: the flow behind a link finished (e.g. an MCP server's OAuth login). */
 export function completeElicitation(params: any): void {
   const h = host;

@@ -386,7 +386,8 @@ export interface ConfirmRequest {
   danger?: boolean;
 }
 
-export type ElicitResolution = 'accepted' | 'declined' | 'cancelled' | 'withdrawn' | 'expired';
+/** `replied`: the user sent a message in the chat instead of answering (the agent got `decline`). */
+export type ElicitResolution = 'accepted' | 'declined' | 'cancelled' | 'withdrawn' | 'expired' | 'replied';
 
 export interface ThreadMeta {
   id: string;

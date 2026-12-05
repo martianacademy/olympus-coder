@@ -80,7 +80,7 @@ import {
 import { detachAgySubagents, initAgySubagents, noteAgyParentTurn, noteAgyProcessStarted, onAgyToolEvent } from './agySubagents';
 import { forgetAgyIdleTurn } from './agyIdleTurns';
 import { initClaudeSubagents, noteClaudeParentTurn } from './claudeSubagents';
-import { answerElicitation, cancelElicitations, completeElicitation, createElicitation, initElicitations, type ElicitRuntime } from './elicitation';
+import { answerElicitation, cancelElicitations, closeElicitationsAsReplied, completeElicitation, createElicitation, initElicitations, type ElicitRuntime } from './elicitation';
 import {
   agentTitleFor,
   applyCompactionChunk,
@@ -925,7 +925,8 @@ interface Runtime {
   guideInSystemPrompt: boolean;
   turn: TurnState;
   toolItems: Map<string, string>;
-  pendingPerms: Map<string, (optionId: string | null) => void>;
+  /** Open permission requests by thread item id; `label` overrides the card's resolved text. */
+  pendingPerms: Map<string, (optionId: string | null, label?: string) => void>;
   /** Open `elicitation/create` requests (questions from the agent), by thread item id. */
   pendingElicits: ElicitRuntime['pendingElicits'];
   ensuring?: Promise<boolean>;
@@ -2170,6 +2171,45 @@ export function resolvePermission(threadId: string, itemId: string, optionId: st
   rt.pendingPerms.delete(itemId);
 }
 
+/** Shown on a permission card the user passed over by sending a message in the chat instead. */
+const PERMISSION_REPLIED = 'Denied — you replied in the chat';
+/** After a refused permission, how long to wait for the agent to end its turn (Claude's ExitPlanMode refusal does). */
+const REPLIED_SETTLE_MS = 1500;
+
+/** This chat's running turn waits on the user: an open question card or permission card in this chat itself. */
+export function waitingOnUser(threadId: string): boolean {
+  const rt = runtimes.get(threadId);
+  return Boolean(rt?.running && (rt.pendingElicits.size > 0 || rt.pendingPerms.size > 0));
+}
+
+/**
+ * The user sent a message while the turn waits on them (src/main/promptQueue.ts): close this chat's open cards as
+ * "you replied in the chat" so the turn can go on and read the message. Questions are declined (Claude's
+ * AskUserQuestion then returns "the user skipped" and the turn continues); permissions get the agent's
+ * `reject_once` option (Claude: "User refused permission to run tool", the turn continues — except ExitPlanMode,
+ * whose refusal interrupts the turn), else cancelled. After a refused permission it waits briefly, so a turn the
+ * refusal ends is over before the message goes out (then it is sent as a new prompt, not steered into a dying turn).
+ * Returns how many cards it closed.
+ */
+export async function closeOpenCards(threadId: string): Promise<number> {
+  const rt = runtimes.get(threadId);
+  if (!rt) return 0;
+  const asks = closeElicitationsAsReplied(rt);
+  let perms = 0;
+  for (const [id, finish] of [...rt.pendingPerms]) {
+    const item = rt.thread.items.find((i) => i.id === id);
+    const reject = item?.kind === 'permission' ? item.options.find((o) => o.kind === 'reject_once') : undefined;
+    rt.pendingPerms.delete(id);
+    finish(reject?.optionId ?? null, PERMISSION_REPLIED);
+    perms++;
+  }
+  if (perms) {
+    const until = Date.now() + REPLIED_SETTLE_MS;
+    while (rt.running && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+  }
+  return asks + perms;
+}
+
 /** The user's answer to a question card: `accept` (with the form's content), `decline` or `cancel`. */
 export function resolveElicitation(threadId: string, itemId: string, action: 'accept' | 'decline' | 'cancel', content?: Record<string, unknown> | null) {
   answerElicitation(runtimeFor(threadId), itemId, action, content);
@@ -2973,7 +3013,7 @@ function requestPermission(params: any, signal?: AbortSignal): Promise<any> {
       if (!rt.pendingPerms.delete(item.id)) return;
       finish(null, PERMISSION_WITHDRAWN);
     };
-    rt.pendingPerms.set(item.id, (optionId) => finish(optionId));
+    rt.pendingPerms.set(item.id, (optionId, label) => finish(optionId, label));
     if (signal?.aborted) withdraw();
     else signal?.addEventListener('abort', withdraw, { once: true });
   });

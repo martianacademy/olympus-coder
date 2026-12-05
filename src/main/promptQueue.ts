@@ -38,6 +38,10 @@ export interface PromptQueueHost {
   steer?(threadId: string, text: string, attachments: AttachmentView[]): Promise<{ outcome: SteerOutcome; item?: ThreadItem }>;
   /** Stops the running turn (`session/cancel`). */
   cancel(threadId: string): Promise<void>;
+  /** The running turn waits on the user: an open question or permission card in this chat. */
+  waitingOnUser?(threadId: string): boolean;
+  /** Closes this chat's open cards as "you replied in the chat" (questions declined, permissions refused). */
+  closeOpenCards?(threadId: string): Promise<number>;
 }
 
 /** Item kinds that show the agent reacted to a message. */
@@ -134,7 +138,9 @@ export function submit(threadId: string, text: string, attachments: AttachmentVi
   held.delete(threadId);
   if (straight) persist(t);
   else changed(t);
-  void drain(threadId, true);
+  // The turn waits on the user's answer to a card: the message is their answer, so it must not wait for the turn.
+  if (!straight && h.busy(threadId) && h.waitingOnUser?.(threadId)) void sendNow(threadId, t.queue![t.queue!.length - 1].id, true);
+  else void drain(threadId, true);
   return straight ? 'sent' : 'queued';
 }
 
@@ -202,13 +208,19 @@ export function edit(threadId: string, id: string, text: string): boolean {
   return true;
 }
 
-export type SendNowResult = 'sent' | 'steered' | 'interrupting' | 'connecting' | 'missing';
+export type SendNowResult = 'sent' | 'steered' | 'interrupting' | 'queued' | 'connecting' | 'missing';
 
 /**
  * "Send now": into the running turn where the agent can steer, else Stop the turn (the message goes out as soon as
  * it ends). A free chat sends it straight away; an offline agent is started first.
+ *
+ * While the turn waits on the user (an open question or permission card in this chat), the user's message is their
+ * answer: the cards are closed first ("you replied in the chat"), since an agent reads steered input only after the
+ * tool waiting on the card returns. Then the message is steered in; when closing the cards ended the turn it goes out
+ * as the next prompt. An agent that can't steer is stopped as usual for a pressed "Send now"; for a plain Enter
+ * (`fromEnter`, from `submit`) the turn goes on and the message is next when it ends.
  */
-export async function sendNow(threadId: string, id: string): Promise<SendNowResult> {
+export async function sendNow(threadId: string, id: string, fromEnter = false): Promise<SendNowResult> {
   const h = H();
   const t = h.thread(threadId);
   const q = t?.queue?.find((x) => x.id === id);
@@ -216,6 +228,11 @@ export async function sendNow(threadId: string, id: string): Promise<SendNowResu
   held.delete(threadId);
   q.urgent = true;
   changed(t);
+  if (!h.busy(threadId)) return (await drain(threadId, true)) ? 'sent' : 'connecting';
+  let replied = false;
+  if (h.waitingOnUser?.(threadId) && h.closeOpenCards) replied = (await h.closeOpenCards(threadId).catch(() => 0)) > 0;
+  // It may have been removed or sent meanwhile.
+  if (!t.queue?.includes(q)) return 'missing';
   if (!h.busy(threadId)) return (await drain(threadId, true)) ? 'sent' : 'connecting';
   if (h.canSteer(threadId) && h.steer) {
     const res = await h.steer(threadId, q.text, q.attachments ?? []).catch(() => ({ outcome: 'failed' as const, item: undefined }));
@@ -230,6 +247,8 @@ export async function sendNow(threadId: string, id: string): Promise<SendNowResu
     if (res.outcome === 'promptRequired' && (await drain(threadId, true))) return 'sent';
     if (!h.busy(threadId)) return (await drain(threadId, true)) ? 'sent' : 'connecting';
   }
+  // Plain Enter: the turn goes on now that the cards are answered; the message is next when it ends (onTurnEnd).
+  if (replied && fromEnter) return 'queued';
   await h.cancel(threadId).catch(() => {});
   return 'interrupting';
 }
