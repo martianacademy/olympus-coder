@@ -1,0 +1,42 @@
+# Screenshots for the Microsoft Store listing, taken from the real app on a real Windows runner (the Store rejects
+# listings whose images show another OS). Builds the Windows installer from the chosen branch, installs it silently,
+# opens a demo project with a demo conversation and saves PNGs as the artifact "store-shots-windows".
+# Run: gh workflow run store-shots.yml --ref <branch>
+name: Store screenshots (Windows)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build the Windows installer
+        run: npm run dist:win
+      - name: Install silently (NSIS /S, per-user)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist -Filter *.exe | Where-Object { $_.Name -notmatch 'uninstall' } | Select-Object -First 1
+          Write-Host "installer: $($exe.Name)"
+          Start-Process -Wait -FilePath $exe.FullName -ArgumentList '/S'
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Olympus Coder.exe' | Select-Object -First 1
+          if (-not $app) { throw 'installed Olympus Coder.exe not found' }
+          "APP_BIN=$($app.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Take the screenshots
+        env:
+          OLY_STORE_SHOTS: only
+        run: node scripts/smoke-packaged.mjs --bin "${{ env.APP_BIN }}" --out shots-out --label windows
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: store-shots-windows
+          path: shots-out

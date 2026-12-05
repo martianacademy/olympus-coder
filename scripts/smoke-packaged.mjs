@@ -30,6 +30,9 @@ if (MSIX && (process.platform !== 'win32' || !MSIX_PFN || !MSIX_APP)) {
   console.error(`--msix needs Windows and "<PackageFamilyName>!<AppId>", got: ${MSIX}`);
   process.exit(2);
 }
+/** OLY_STORE_SHOTS=1 adds step 3; =only runs just that step: demo screenshots for the Microsoft Store listing (real window of this OS, demo content). */
+const SHOTS = ['1', 'only'].includes(process.env.OLY_STORE_SHOTS || '');
+const SHOTS_ONLY = process.env.OLY_STORE_SHOTS === 'only';
 const STORE_UPDATE_TEXT = 'This copy updates through the Microsoft Store.';
 if (!BIN || !existsSync(BIN)) {
   console.error(`--bin missing or not found: ${BIN}`);
@@ -110,7 +113,7 @@ function errorsOf(page) {
   return out;
 }
 
-async function launch(tag, { settings, projects }) {
+async function launch(tag, { settings, projects, threads, files, args = [] }) {
   const root = mkdtempSync(join(tmpdir(), `oc-smoke-${tag}-`));
   const ud = join(root, 'ud');
   const shared = join(root, 'shared');
@@ -119,6 +122,15 @@ async function launch(tag, { settings, projects }) {
   // A packaged launch may not inherit this process's environment: the scratch shared folder also goes in settings.
   if (settings || MSIX) writeFileSync(join(ud, 'settings.json'), JSON.stringify(MSIX ? { ...settings, sharedRoot: shared } : settings, null, 2));
   if (projects) writeFileSync(join(shared, 'projects.json'), JSON.stringify(projects, null, 2));
+  for (const f of files || []) {
+    const file = join(f.base === 'ud' ? ud : shared, f.rel);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, f.content);
+  }
+  for (const t of threads || []) {
+    mkdirSync(join(shared, 'threads', t.projectId), { recursive: true });
+    writeFileSync(join(shared, 'threads', t.projectId, `${t.id}.json`), JSON.stringify(t, null, 2));
+  }
   const port = 9300 + Math.floor(Math.random() * 500);
   const env = { ...process.env, AGENTDESK_SHARED_ROOT: shared };
   delete env.ELECTRON_RUN_AS_NODE;
@@ -145,7 +157,7 @@ async function launch(tag, { settings, projects }) {
       }
     };
   } else {
-    child = spawn(BIN, [`--remote-debugging-port=${port}`, `--user-data-dir=${ud}`, ...extra], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(BIN, [`--remote-debugging-port=${port}`, `--user-data-dir=${ud}`, ...args, ...extra], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.on('data', (d) => log.push(String(d)));
     child.stderr.on('data', (d) => log.push(String(d)));
     alive = async () => child.exitCode === null;
@@ -285,7 +297,7 @@ async function msixTerminalChecks(page, ptyId) {
 }
 
 // 1. First run, fresh profile.
-try {
+if (!SHOTS_ONLY) try {
   const app = await launch('firstrun', {});
   const text = await waitRendered(app.page);
   check('first run: window renders UI', text.trim().length > 20, JSON.stringify(text.trim().slice(0, 120)));
@@ -300,7 +312,7 @@ try {
 }
 
 // 2. Onboarded profile with one project: main UI + real terminal through node-pty.
-try {
+if (!SHOTS_ONLY) try {
   const projDir = mkdtempSync(join(tmpdir(), 'oc-smoke-project-'));
   writeFileSync(join(projDir, 'README.md'), '# smoke project\n');
   const projectId = 'smoke-project-0001';
@@ -359,6 +371,127 @@ try {
   await quit(app, 'main');
 } catch (e) {
   check('main UI', false, e.message);
+}
+
+// 3. Store listing screenshots: demo projects and chats (sample content, see scripts/store-demo.mjs) in this OS's own window.
+if (SHOTS) {
+  let app;
+  try {
+    const { buildDemo } = await import('./store-demo.mjs');
+    // A short, neutral path in the shots: C:\demo\vector-search on Windows.
+    const base = process.platform === 'win32' ? 'C:\\demo' : mkdtempSync(join(tmpdir(), 'oc-shots-'));
+    rmSync(base, { recursive: true, force: true });
+    mkdirSync(base, { recursive: true });
+    const demo = buildDemo({ dir: base });
+    const inspectPort = 9800 + Math.floor(Math.random() * 150);
+    app = await launch('shots', {
+      settings: { onboarded: true, theme: { mode: 'dark' }, securityNudge: { never: true } },
+      projects: demo.projects,
+      threads: demo.threads,
+      files: demo.files,
+      args: [`--inspect=${inspectPort}`],
+    });
+    // The window shows what a live session would: context, plan limits and the MCP servers come from the agent, which
+    // is not signed in on a CI runner. They are sent over the same channel the app itself uses (main → window).
+    let main = null;
+    try {
+      const list = await waitJson(`http://127.0.0.1:${inspectPort}/json`, 20_000);
+      main = await cdp(list[0].webSocketDebuggerUrl);
+    } catch (e) {
+      console.log(`INFO  no main-process inspector (${e.message}): context, limits and MCP servers stay empty`);
+    }
+    const sendEvent = (channel, payload) =>
+      main?.evaluate(`(() => { const { BrowserWindow } = process.mainModule.require('electron'); for (const w of BrowserWindow.getAllWindows()) w.webContents.send('desk:event', ${JSON.stringify(channel)}, ${JSON.stringify(payload)}); return true; })()`).catch(() => {});
+    const inject = async () => {
+      await sendEvent('agent:status', demo.events.agent);
+      await sendEvent('session:state', demo.events.session);
+      await sendEvent('mcp:status', demo.events.mcp);
+    };
+    // 1600x900 at normal scale: bigger than the Store's 1366x768 minimum, and the text stays readable.
+    await app.page.send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
+    await waitRendered(app.page, 90_000, 'vector-search');
+    await app.page.evaluate(`document.getElementById('splash')?.remove()`);
+    const click = (label) =>
+      app.page.evaluate(`(() => {
+        const want = ${JSON.stringify(label)};
+        const els = [...document.querySelectorAll('button,[role=button],[role=tab],[role=menuitem],a,div,span')].filter((e) => (e.innerText || '').trim() === want && e.offsetParent !== null);
+        const el = els.sort((a, b) => a.querySelectorAll('*').length - b.querySelectorAll('*').length)[0];
+        if (el) el.click();
+        return !!el;
+      })()`);
+    const clickId = (id) => app.page.evaluate(`(() => { const el = document.querySelector('[data-testid=${id}]'); if (el) el.click(); return !!el; })()`);
+    const settle = (ms = 1500) => sleep(ms);
+    const view = async (name, fn) => {
+      try {
+        const ok = await fn();
+        await inject();
+        await settle(1500);
+        await inject(); // a panel that just opened asks the app for its own (empty) status first: the demo goes in after it
+        await settle(1200);
+        console.log(`      screenshot: ${await shot(app.page, name)}`);
+        check(`store shots: ${name}`, ok !== false);
+      } catch (e) {
+        check(`store shots: ${name}`, false, e.message);
+      }
+    };
+    const type = async (text) => {
+      await app.page.send('Input.insertText', { text });
+      await app.page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await app.page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    };
+    check('store shots: open the demo chat', await click('Add hybrid BM25 + vector reranking'));
+    await settle(3000);
+    await inject();
+    await view('store-1-info', () => clickId('wb-info'));
+    // The same panel scrolled down: plan limits, shared memory.
+    await view('store-1b-usage', () =>
+      app.page.evaluate(`(() => {
+        const el = [...document.querySelectorAll('*')].find((e) => e.getBoundingClientRect().left > 1040 && /^plan\\b/i.test((e.innerText || '').trim()) && e.children.length < 4);
+        if (el) el.scrollIntoView({ block: 'start' });
+        return !!el;
+      })()`),
+    );
+    await view('store-2-files', async () => {
+      await clickId('wb-files');
+      await settle(1200);
+      for (const name of ['src', 'index.js']) {
+        await click(name);
+        await settle(900);
+      }
+      return true;
+    });
+    await view('store-3-git', () => clickId('wb-git'));
+    await view('store-4-terminal', async () => {
+      await clickId('wb-terminal');
+      await settle(3500);
+      await app.page.evaluate(`window.dispatchEvent(new Event('resize'))`);
+      await settle(1000);
+      await type('git status -sb');
+      await settle(1500);
+      await type('node --test');
+      await settle(4000);
+    });
+    await view('store-5-mcp', () => clickId('wb-mcp'));
+    await view('store-6-agents', async () => {
+      await clickId('wb-info');
+      return click('Claude Code');
+    });
+    for (const type of ['mousePressed', 'mouseReleased']) await app.page.send('Input.dispatchMouseEvent', { type, x: 760, y: 690, button: 'left', clickCount: 1 });
+    await settle(800);
+    await view('store-7-settings', async () => {
+      await click('Set up your profile');
+      await settle(800);
+      const ok = await click('Settings');
+      await settle(1500);
+      await click('Appearance');
+      return ok;
+    });
+    main?.close();
+  } catch (e) {
+    check('store shots', false, e.message);
+  } finally {
+    if (app) await quit(app, 'shots');
+  }
 }
 
 writeFileSync(join(OUT, `${LABEL}-results.json`), JSON.stringify({ label: LABEL, failed, results }, null, 2));
