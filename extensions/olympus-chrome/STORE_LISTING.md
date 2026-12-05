@@ -7,7 +7,7 @@ This is the copy-paste source for the Developer Dashboard. It is not part of the
 - **Summary (≤132):** Lets your Olympus Coder AI agents see and use your Chrome, with a live cursor and a Stop button. Talks only to the app on your PC.
 - **Category:** Developer Tools
 - **Language:** English
-- **Homepage:** https://olympus.marsnext.in
+- **Homepage:** https://olympuscoder.com
 - **Support:** https://github.com/martianacademy/olympus-coder/issues
 - **Privacy policy URL:** https://github.com/martianacademy/olympus-coder/blob/main/PRIVACY.md (section 4)
 

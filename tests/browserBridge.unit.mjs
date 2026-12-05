@@ -169,20 +169,20 @@ try {
         const msg = JSON.parse(buf.subarray(off, off + len).toString('utf8'));
         buf = buf.subarray(off + len);
         let result;
-        if (msg.method === 'tabs') result = { tabs: [{ id: 7, title: 'Olympus', url: 'https://olympus.marsnext.in/', active: true, group: 'Olympus' }] };
+        if (msg.method === 'tabs') result = { tabs: [{ id: 7, title: 'Olympus', url: 'https://olympuscoder.com/', active: true, group: 'Olympus' }] };
         else if (msg.method === 'open') result = { id: 9, title: 'Opened', url: msg.params.url };
         else if (msg.method === 'read')
           result = {
             id: 7,
             title: 'Olympus',
-            url: 'https://olympus.marsnext.in/',
+            url: 'https://olympuscoder.com/',
             text: 'One workspace',
             elements: [{ ref: 1, tag: 'a', label: 'Download', href: '/dl' }],
             screenshotDataUrl: tinyPng,
             console: msg.params.console ? ['[error] ReferenceError: boom'] : undefined,
-            network: msg.params.network ? ['500 GET https://olympus.marsnext.in/api/fail'] : undefined,
+            network: msg.params.network ? ['500 GET https://olympuscoder.com/api/fail'] : undefined,
           };
-        else if (msg.method === 'act') result = { ok: true, detail: `Act ${msg.params.action} ref ${msg.params.ref ?? 'none'}`, url: 'https://olympus.marsnext.in/' };
+        else if (msg.method === 'act') result = { ok: true, detail: `Act ${msg.params.action} ref ${msg.params.ref ?? 'none'}`, url: 'https://olympuscoder.com/' };
         else if (msg.method === 'close') result = { ok: true };
         sock.write(encodeMaskedText(JSON.stringify({ id: msg.id, result })));
       }
@@ -192,9 +192,9 @@ try {
     assert.equal(B.browserBridgeStatus().connected, true);
 
     const tabsOut = await T.handleBrowserTool('browser_tabs', {}, false);
-    assert.match(tabsOut, /\[7\].*\[Olympus\].*https:\/\/olympus\.marsnext\.in/);
+    assert.match(tabsOut, /\[7\].*\[Olympus\].*https:\/\/olympuscoder\.com/);
 
-    const openOut = await T.handleBrowserTool('browser_open', { url: 'https://olympus.marsnext.in/' }, false);
+    const openOut = await T.handleBrowserTool('browser_open', { url: 'https://olympuscoder.com/' }, false);
     assert.match(openOut, /Opened tab \[9\]/);
 
     await assert.rejects(() => T.handleBrowserTool('browser_open', { url: 'chrome://settings' }, false), /Blocked URL scheme/);
@@ -202,7 +202,7 @@ try {
     const readOut = await T.handleBrowserTool('browser_read', { tabId: 7, screenshot: true, console: true, network: true }, false);
     assert.match(readOut, /\[1\] <a> Download/);
     assert.match(readOut, /ReferenceError: boom/);
-    assert.match(readOut, /500 GET https:\/\/olympus\.marsnext\.in\/api\/fail/);
+    assert.match(readOut, /500 GET https:\/\/olympuscoder\.com\/api\/fail/);
     const shotPath = readOut.match(/Screenshot:\s*(.+)/)?.[1]?.trim();
     assert.ok(shotPath && existsSync(shotPath), 'Screenshot file saved on disk');
 
