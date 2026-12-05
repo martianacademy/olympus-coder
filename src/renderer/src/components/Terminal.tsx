@@ -10,6 +10,7 @@ import { getThemeSettings } from '../theme';
 import { isLocalUrl, openWebPreview } from './WebPreview';
 import { copyText } from '../clipboard';
 import { collectWrappedRows, extractWrappedUrls } from '../terminalLinks';
+import { attachTouchScroll } from '../terminalTouch';
 
 /** Live terminals by pty id, so the panel's toolbar (Clear, Copy) can act on the one in front. */
 const live = new Map<string, XTerm>();
@@ -197,6 +198,8 @@ export function Terminal({
       /* no WebGL: the DOM renderer is fine */
     }
     live.set(ptyId, term);
+    // xterm 6 does not scroll on touch by itself (see terminalTouch.ts): a finger drag scrolls the output.
+    const offTouch = attachTouchScroll(box.current!, term);
 
     // Follow the app's light / dark switch and live Appearance → Terminal / Code updates.
     const themeObs = new MutationObserver(() => {
@@ -364,6 +367,7 @@ export function Terminal({
     term.focus();
     return () => {
       off();
+      offTouch();
       ro.disconnect();
       themeObs.disconnect();
       if (frame) cancelAnimationFrame(frame);
