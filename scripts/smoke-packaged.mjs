@@ -11,7 +11,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep as pathSep } from 'node:path';
 
 const argv = process.argv.slice(2);
 const sep = argv.indexOf('--');
@@ -113,6 +113,14 @@ function errorsOf(page) {
   return out;
 }
 
+/** `root` joined with `parts`, or an error when the result would land outside `root` (`..`, an absolute part). */
+function inside(root, ...parts) {
+  const file = resolve(root, ...parts);
+  const rel = relative(root, file);
+  if (!rel || rel === '..' || rel.startsWith(`..${pathSep}`) || isAbsolute(rel)) throw new Error(`refusing to write outside ${root}: ${parts.join('/')}`);
+  return file;
+}
+
 async function launch(tag, { settings, projects, threads, files, args = [] }) {
   const root = mkdtempSync(join(tmpdir(), `oc-smoke-${tag}-`));
   const ud = join(root, 'ud');
@@ -123,13 +131,14 @@ async function launch(tag, { settings, projects, threads, files, args = [] }) {
   if (settings || MSIX) writeFileSync(join(ud, 'settings.json'), JSON.stringify(MSIX ? { ...settings, sharedRoot: shared } : settings, null, 2));
   if (projects) writeFileSync(join(shared, 'projects.json'), JSON.stringify(projects, null, 2));
   for (const f of files || []) {
-    const file = join(f.base === 'ud' ? ud : shared, f.rel);
+    const file = inside(f.base === 'ud' ? ud : shared, f.rel);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, f.content);
   }
   for (const t of threads || []) {
-    mkdirSync(join(shared, 'threads', t.projectId), { recursive: true });
-    writeFileSync(join(shared, 'threads', t.projectId, `${t.id}.json`), JSON.stringify(t, null, 2));
+    const file = inside(shared, 'threads', t.projectId, `${t.id}.json`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify(t, null, 2));
   }
   const port = 9300 + Math.floor(Math.random() * 500);
   const env = { ...process.env, AGENTDESK_SHARED_ROOT: shared };
@@ -378,10 +387,15 @@ if (SHOTS) {
   let app;
   try {
     const { buildDemo } = await import('./store-demo.mjs');
-    // A short, neutral path in the shots: C:\demo\vector-search on Windows.
+    // A short, neutral path in the shots: C:\demo\vector-search on Windows. It is only deleted when this script made it
+    // (marker file), so a real C:\demo on someone's own PC is left alone.
+    const MARK = '.olympus-store-demo';
     const base = process.platform === 'win32' ? 'C:\\demo' : mkdtempSync(join(tmpdir(), 'oc-shots-'));
+    if (existsSync(base) && readdirSync(base).length && !existsSync(join(base, MARK)))
+      throw new Error(`${base} already holds files this script did not make: move them away, then run again`);
     rmSync(base, { recursive: true, force: true });
     mkdirSync(base, { recursive: true });
+    writeFileSync(join(base, MARK), 'Made by scripts/smoke-packaged.mjs for the store screenshots: deleted and rebuilt on every run.\n');
     const demo = buildDemo({ dir: base });
     const inspectPort = 9800 + Math.floor(Math.random() * 150);
     app = await launch('shots', {
@@ -400,8 +414,18 @@ if (SHOTS) {
     } catch (e) {
       console.log(`INFO  no main-process inspector (${e.message}): context, limits and MCP servers stay empty`);
     }
-    const sendEvent = (channel, payload) =>
-      main?.evaluate(`(() => { const { BrowserWindow } = process.mainModule.require('electron'); for (const w of BrowserWindow.getAllWindows()) w.webContents.send('desk:event', ${JSON.stringify(channel)}, ${JSON.stringify(payload)}); return true; })()`).catch(() => {});
+    // The app's main process is ESM, where `process.mainModule` is deprecated and may be missing: a require made with
+    // Node's module API comes first, `process.mainModule` is only the fallback for an older Electron.
+    const mainRequire = `(process.getBuiltinModule?.('node:module')?.createRequire(process.execPath) ?? process.mainModule.require.bind(process.mainModule))`;
+    let injectError = main ? null : 'no main-process inspector';
+    const sendEvent = async (channel, payload) => {
+      if (!main) return;
+      try {
+        await main.evaluate(`(() => { const { BrowserWindow } = ${mainRequire}('electron'); for (const w of BrowserWindow.getAllWindows()) w.webContents.send('desk:event', ${JSON.stringify(channel)}, ${JSON.stringify(payload)}); return true; })()`);
+      } catch (e) {
+        injectError ??= e.message;
+      }
+    };
     const inject = async () => {
       await sendEvent('agent:status', demo.events.agent);
       await sendEvent('session:state', demo.events.session);
@@ -486,6 +510,8 @@ if (SHOTS) {
       await click('Appearance');
       return ok;
     });
+    // Without these events the Info and MCP shots come out empty: say so instead of passing quietly.
+    check('store shots: demo status reached the window (context, limits, MCP)', !injectError, injectError || '');
     main?.close();
   } catch (e) {
     check('store shots', false, e.message);
