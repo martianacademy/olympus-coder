@@ -47,4 +47,4 @@ Because Olympus Coder does not maintain user accounts or cloud databases of your
 ## 6. Security & Contact
 
 - Security reports: Please use [GitHub Private Vulnerability Reporting](https://github.com/martianacademy/olympus-coder/security/advisories/new).
-- Privacy questions: Open an issue on [github.com/martianacademy/olympus-coder](https://github.com/martianacademy/olympus-coder/issues).
+- Privacy questions: email [support@olympuscoder.com](mailto:support@olympuscoder.com), or open an issue on [github.com/martianacademy/olympus-coder](https://github.com/martianacademy/olympus-coder/issues).

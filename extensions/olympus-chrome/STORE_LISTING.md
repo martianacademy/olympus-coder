@@ -8,7 +8,7 @@ This is the copy-paste source for the Developer Dashboard. It is not part of the
 - **Category:** Developer Tools
 - **Language:** English
 - **Homepage:** https://olympuscoder.com
-- **Support:** https://github.com/martianacademy/olympus-coder/issues
+- **Support:** https://github.com/martianacademy/olympus-coder/issues (email: support@olympuscoder.com)
 - **Privacy policy URL:** https://github.com/martianacademy/olympus-coder/blob/main/PRIVACY.md (section 4)
 
 ## Description
@@ -35,7 +35,9 @@ Private by design:
 • Choose the sites agents may use: all, ask for each new one, or block
 • Agents do not type passwords or card numbers and do not solve CAPTCHAs; they hand such steps to you
 
-Requires the free Olympus Coder app (0.3.11 or newer for everything above; older versions can read, click and type): https://github.com/martianacademy/olympus-coder
+Requires the free Olympus Coder app (0.3.11 or newer for everything above; older versions can read, click and type): https://olympuscoder.com
+
+Questions or problems: support@olympuscoder.com
 
 ## Single purpose
 Let the AI coding agents in the user's local Olympus Coder app see and operate the user's Chrome tabs on request, with visible feedback and a Stop control.
@@ -63,7 +65,7 @@ Let the AI coding agents in the user's local Olympus Coder app see and operate t
 - **Screenshots, 1280×800:**
   - `screenshot-1-working.png`: the agent working on a page, with the edge glow, cursor and status card.
   - `screenshot-2-control.png`: Stop, dialogs, toolbar dot and tab group.
-  - `screenshot-3-private.png`: privacy points and the Settings setup card. The card shows the "Load unpacked" steps, which Store users don't need: do not upload it until it has a new picture.
+  - `screenshot-3-private.png`: privacy points and the Settings card with "Install from Chrome Web Store", site access and the blocked list (re-shot 2026-12-05 from the 0.3.13+ app).
 - **Small promo tile 440×280:** `promo-tile-440x280.png`.
 
 ## Before publishing

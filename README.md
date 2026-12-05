@@ -12,7 +12,8 @@
     <a href="https://olympuscoder.com/"><strong>Website</strong></a> ·
     <a href="https://github.com/martianacademy/olympus-coder/releases/latest"><strong>Download v0.3.13</strong></a> ·
     <a href="https://github.com/martianacademy/homebrew-tap"><strong>Homebrew Tap</strong></a> ·
-    <a href="PRIVACY.md"><strong>Privacy Policy</strong></a>
+    <a href="PRIVACY.md"><strong>Privacy Policy</strong></a> ·
+    <a href="mailto:support@olympuscoder.com"><strong>support@olympuscoder.com</strong></a>
   </p>
 </div>
 
