@@ -168,7 +168,8 @@ function SubagentInspector(props: {
   const now = liveNow(t);
   const doneSteps = finishedTools(t);
   const totalSteps = now.tools.length + now.background.length + doneSteps.length;
-  const subProcs = props.procs.filter((p) => p.threadId === t.id);
+  // Its own programs and its sub-sessions' (the procs passed in are already this panel's).
+  const subProcs = props.procs.filter((p) => (p.lineage ?? [p.threadId]).includes(t.id));
 
   return (
     <div className="subagent-inspector" data-testid="subagent-inspector">

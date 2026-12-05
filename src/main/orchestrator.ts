@@ -901,11 +901,11 @@ async function callTool(threadId: string, name: string, args: any, closed: () =>
           } catch (e: any) {
             throw new ToolError(e?.message ?? String(e));
           }
-          const r = runSaved(rec.id, { manual: true, threadId: t.id });
+          const r = runSaved(rec.id, { manual: true, threadId: t.id, byAgent: true });
           text = `${r.alreadyRunning ? 'Already running in' : 'Saved as saved command'} "${rec.title}" (saved id ${rec.id}) ${r.alreadyRunning ? '' : 'and started in '}terminal "${r.title}" (id ${r.ptyId}): ${command}\nIt can be restarted after an Olympus restart (run_saved_command, or the user's Saved commands list). Check it with read_terminal {"id": "${r.ptyId}"}.`;
           break;
         }
-        const r = openTerminal(workspaceProjectId(t), command, title, t.id);
+        const r = openTerminal(workspaceProjectId(t), command, title, t.id, { byAgent: true });
         text = `Opened terminal "${r.title}" (id ${r.ptyId}) in the user's right panel and typed: ${command}\nThe user sees the output live. Check it with read_terminal {"id": "${r.ptyId}"}.${t.projectId === 'general' ? ' (In Chat mode the user sees terminals only after switching to Code mode.)' : ''}`;
         break;
       }
@@ -923,7 +923,7 @@ async function callTool(threadId: string, name: string, args: any, closed: () =>
         if (!c) throw new ToolError(`No saved command with id ${id}. See list_saved_commands.`);
         if (c.projectId !== t.projectId && c.projectId !== workspaceProjectId(t)) throw new ToolError('That saved command belongs to another project.');
         try {
-          const r = runSaved(id, { manual: true, threadId: t.id });
+          const r = runSaved(id, { manual: true, threadId: t.id, byAgent: true });
           text = `${r.alreadyRunning ? 'Already running in' : 'Started in'} terminal "${r.title}" (id ${r.ptyId}): ${c.command}\nCheck it with read_terminal {"id": "${r.ptyId}"}.`;
         } catch (e: any) {
           throw new ToolError(e?.message ?? String(e));

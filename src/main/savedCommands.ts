@@ -180,8 +180,10 @@ export function deleteSaved(id: string) {
 /**
  * Starts a saved command in a fresh terminal tab in its folder. One that is already running is not started twice:
  * its terminal is returned. `manual` (the user's Run, or an agent asked to) clears a tripped guard.
+ * `threadId`: the chat the new terminal belongs to (the agent's chat, or the chat whose panel the user pressed Run
+ * in). Without one it stays with the chat of the command's last run, else the chat that saved it.
  */
-export function runSaved(id: string, opts: { manual: boolean; threadId?: string } = { manual: true }): { ptyId: string; title: string; alreadyRunning?: boolean } {
+export function runSaved(id: string, opts: { manual: boolean; threadId?: string; byAgent?: boolean } = { manual: true }): { ptyId: string; title: string; alreadyRunning?: boolean } {
   const c = byId(id);
   if (!c) throw new Error('That saved command is gone.');
   clearTimeout(restartTimers.get(id));
@@ -191,9 +193,16 @@ export function runSaved(id: string, opts: { manual: boolean; threadId?: string 
     if (t?.alive && (t.exec || t.busy)) return { ptyId: c.ptyId, title: t.title, alreadyRunning: true };
   }
   const cwd = folderFor(c);
+  const owner = opts.threadId ?? (c.ptyId ? terminalInfo(c.ptyId)?.threadId : undefined) ?? c.threadId;
   closeStoppedTabsOf(c.id); // keep-running restarts and Run again never pile up tabs
   let ptyId = '';
-  const r = openTerminal(c.projectId, c.command, c.title, opts.threadId, { cwd, savedId: c.id, exec: true, onExit: (code, signal) => onExit(c.id, ptyId, signal ? 128 + signal : code) });
+  const r = openTerminal(c.projectId, c.command, c.title, owner, {
+    cwd,
+    savedId: c.id,
+    exec: true,
+    byAgent: Boolean(opts.byAgent && opts.threadId),
+    onExit: (code, signal) => onExit(c.id, ptyId, signal ? 128 + signal : code),
+  });
   ptyId = r.ptyId;
   guardDismissed.delete(c.id);
   put(recordStart(byId(id) ?? c, r.ptyId, Date.now(), opts.manual));
@@ -287,7 +296,7 @@ export function initSavedCommands(fn: Emit) {
   save();
   setSavedCommandHooks({
     closed: (_savedId, ptyId) => userStopped.add(ptyId),
-    rerun: (savedId) => (byId(savedId) ? runSaved(savedId, { manual: true }) : undefined),
+    rerun: (savedId, threadId) => (byId(savedId) ? runSaved(savedId, { manual: true, threadId }) : undefined),
   });
   const now = Date.now();
   for (const c of list) {
@@ -307,7 +316,7 @@ export const savedCommandHandlers = {
   'saved.saveFromTerminal': (ptyId: string) => saveFromTerminal(ptyId),
   'saved.update': (id: string, patch: Parameters<typeof updateSaved>[1]) => updateSaved(id, patch),
   'saved.delete': (id: string) => deleteSaved(id),
-  'saved.run': (id: string) => runSaved(id, { manual: true }),
+  'saved.run': (id: string, threadId?: string) => runSaved(id, { manual: true, threadId: typeof threadId === 'string' && threadId ? threadId : undefined }),
   'saved.stop': (id: string) => stopSaved(id),
   'saved.notice': (projectId: string) => restartNotice(projectId),
   'saved.dismiss': (projectId: string, kind: 'restart' | 'guard', id?: string) => dismissNotice(projectId, kind, id),

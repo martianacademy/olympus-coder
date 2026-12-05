@@ -112,8 +112,10 @@ export const api = {
   ptyKill: (id: string) => call<void>('pty.kill', id),
   ptyBuffer: (id: string) => call<{ data: string; end: number; alive: boolean }>('pty.buffer', id),
   ptyForget: (id: string) => call<void>('pty.forget', id),
-  termStart: (projectId: string) => call<string>('term.start', projectId),
-  terminalList: (projectId: string) => call<TerminalView[]>('terminal.list', projectId),
+  /** `threadId`: the chat whose panel opens it, which then owns it (each chat's panel lists only its own terminals). */
+  termStart: (projectId: string, threadId?: string) => call<string>('term.start', projectId, threadId),
+  /** With `threadId`: only that chat's terminals and its sub-sessions' (src/main/terminals.ts listTerminals). */
+  terminalList: (projectId: string, threadId?: string) => call<TerminalView[]>('terminal.list', projectId, threadId),
   procs: () => call<RunningTask[]>('procs.list'),
   remoteStatus: () => call<RemoteStatus>('remote.status'),
   remoteEnable: (on: boolean) => call<RemoteStatus>('remote.enable', on),
@@ -169,9 +171,9 @@ export const api = {
   procControl: (id: string, action: ProcAction) => call<RunningTask[]>('procs.control', id, action),
   terminalClose: (ptyId: string) => call<void>('terminal.close', ptyId),
   terminalRerun: (ptyId: string) => call<{ ptyId: string; title: string }>('terminal.rerun', ptyId),
-  runInTerminal: (projectId: string, command: string) => {
+  runInTerminal: (projectId: string, command: string, threadId?: string) => {
     terminalAskedAt = Date.now();
-    return call<{ ptyId: string; title: string }>('terminal.run', projectId, command);
+    return call<{ ptyId: string; title: string }>('terminal.run', projectId, command, threadId);
   },
 
   files: {

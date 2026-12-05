@@ -2,7 +2,7 @@
 // Run: node tests/threadTree.unit.mjs   (Node ≥ 23 strips the TypeScript types itself; no Electron needed)
 import assert from 'node:assert/strict';
 
-const { clearableMeta, isSelfOrDescendant, moveError, parentForDrop, shownParent } = await import('../src/shared/threadTree.ts');
+const { clearableMeta, inPanelOf, isSelfOrDescendant, lineageOf, moveError, parentForDrop, shownParent } = await import('../src/shared/threadTree.ts');
 
 let pass = 0;
 const test = (name, fn) => {
@@ -78,6 +78,41 @@ test('clearableMeta keeps cleared fields as explicit undefined so a merge drops 
   assert.equal(merged.disposable, undefined);
   assert.equal(merged.worktree, undefined);
   assert.equal({ ...old, ...meta }.parentId, 'B', 'a plain spread would have kept the old parent');
+});
+
+// Right panel per session (user's request, 2026-12-05: "main session me sub session ka data dikhe, sub session me sirf
+// usi sub session ka aur uske sub session ka"): terminals carry their owning chat's lineage.
+test('lineage: the chat and the chats above it, nearest first; empty when the chat is gone; a cycle stops', () => {
+  assert.deepEqual(lineageOf('C', get), ['C', 'B', 'A']);
+  assert.deepEqual(lineageOf('A', get), ['A']);
+  assert.deepEqual(lineageOf('E', get), ['E'], "a deleted parent ends the chain");
+  assert.deepEqual(lineageOf('nope', get), []);
+  assert.deepEqual(lineageOf(undefined, get), []);
+  const loop = [n('L1', 'L2'), n('L2', 'L1')];
+  assert.deepEqual(lineageOf('L1', (id) => loop.find((x) => x.id === id)), ['L1', 'L2']);
+});
+
+test("panel scope: a main session sees its sub-sessions' terminals; a sub-session only its own subtree; siblings never", () => {
+  const term = (owner) => lineageOf(owner, get);
+  // A (main) sees A's, B's and C's terminals.
+  for (const owner of ['A', 'B', 'C']) assert.equal(inPanelOf(term(owner), 'A', true, true), true, owner);
+  // B (sub-session) sees B's and C's, not its parent's.
+  assert.equal(inPanelOf(term('B'), 'B', false, true), true);
+  assert.equal(inPanelOf(term('C'), 'B', false, true), true);
+  assert.equal(inPanelOf(term('A'), 'B', false, true), false);
+  // C sees only its own.
+  assert.equal(inPanelOf(term('B'), 'C', false, true), false);
+  assert.equal(inPanelOf(term('C'), 'C', false, true), true);
+  // Another main session of the same project sees none of them.
+  for (const owner of ['A', 'B', 'C']) assert.equal(inPanelOf(term(owner), 'D', true, true), false, owner);
+});
+
+test('panel scope: a terminal no chat owns (or whose chat is gone) shows in the main sessions of its own project only', () => {
+  assert.equal(inPanelOf([], 'A', true, true), true);
+  assert.equal(inPanelOf([], 'D', true, true), true);
+  assert.equal(inPanelOf([], 'B', false, true), false, 'not in a sub-session');
+  assert.equal(inPanelOf([], 'X', true, false), false, 'not in another project');
+  assert.equal(inPanelOf(lineageOf('deleted-chat', get), 'A', true, true), true);
 });
 
 console.log(`\n${pass} passed`);

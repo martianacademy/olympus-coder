@@ -57,7 +57,8 @@ export async function tick() {
     if (jobs.size) jobs.clear();
     return;
   }
-  const tasks = (await runningTasks().catch(() => [] as RunningTask[])).filter((t) => t.threadId);
+  // A terminal the user opened in a chat's panel belongs to that chat too, but its commands are the user's, not the agent's work.
+  const tasks = (await runningTasks().catch(() => [] as RunningTask[])).filter((t) => t.threadId && (t.source !== 'terminal' || t.byAgent));
   const now = Date.now();
   const seen = new Set<string>();
   for (const t of tasks) {

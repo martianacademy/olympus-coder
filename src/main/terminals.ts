@@ -3,9 +3,10 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { DeskEvents, TerminalView } from '@shared/types';
 import { execArgs } from '@shared/savedCommands';
+import { inPanelOf } from '@shared/threadTree';
 import { agentEnv, userShell } from './env';
 import { forgetPty, ptyBuffer, ptyForeground, restorePty, startPty, writePty } from './pty';
-import { getProject, projectRecord } from './store';
+import { findThread, getProject, projectRecord, threadLineage } from './store';
 
 /**
  * The workbench's terminals: plain shells (the + button), and terminals opened with a command already typed in
@@ -30,8 +31,13 @@ interface Opened {
   exitCode?: number;
   /** Came back from disk after a restart: output only, no process. */
   restored?: boolean;
-  /** The chat whose agent opened it (run_in_terminal), so its work counts as that chat's. */
+  /**
+   * The chat it belongs to: the one whose agent opened it (run_in_terminal), or the one whose panel the user
+   * opened it from. The right panel shows it in that chat and the chats above it, not in other chats.
+   */
   threadId?: string;
+  /** That chat's agent opened it itself (not the user from the chat's panel): it may be tidied away, and its end is the agent's news. */
+  byAgent?: boolean;
   /** Started from a saved command (src/main/savedCommands.ts). */
   savedId?: string;
   /** Runs as `shell -c <command>`: the terminal ends when the command does, with its exit code. */
@@ -55,13 +61,13 @@ export function shortTitle(text: string): string {
   return short.length > 32 ? `${short.slice(0, 31)}…` : short || 'Terminal';
 }
 
-const changed = (projectId: string) => {
+const changed = (projectId: string, threadId?: string) => {
   saveSoon();
-  emit('terminal:changed', { projectId });
+  emit('terminal:changed', { projectId, lineage: threadLineage(threadId) });
 };
 
 /** Saved commands hear about their tabs: closed by the user, or "Run again" on one. */
-let savedHooks: { closed: (savedId: string, ptyId: string) => void; rerun: (savedId: string) => { ptyId: string; title: string } | undefined } | null = null;
+let savedHooks: { closed: (savedId: string, ptyId: string) => void; rerun: (savedId: string, threadId?: string) => { ptyId: string; title: string } | undefined } | null = null;
 export const setSavedCommandHooks = (h: typeof savedHooks) => {
   savedHooks = h;
 };
@@ -72,6 +78,8 @@ export interface OpenOptions {
   savedId?: string;
   /** Run as `shell -c <command>` instead of typing it into an interactive shell (see execArgs). */
   exec?: boolean;
+  /** The owning chat's agent opened it (run_in_terminal / run_saved_command), not the user. */
+  byAgent?: boolean;
   /** `signal`: killed by a signal (POSIX), see startPty. */
   onExit?: (code: number, signal?: number) => void;
 }
@@ -99,7 +107,7 @@ export function openTerminal(projectId: string, command?: string, title?: string
   const ptyId = startPty({ ...spec, env: agentEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', PROMPT_EOL_MARK: '' }), cwd }, tap, (code, signal) => {
     const o = opened.get(ptyId);
     if (o) o.exitCode = code;
-    changed(projectId);
+    changed(projectId, threadId);
     opts.onExit?.(code, signal);
   });
   opened.set(ptyId, {
@@ -107,14 +115,17 @@ export function openTerminal(projectId: string, command?: string, title?: string
     title: name,
     command: cmd,
     startedAt: Date.now(),
-    ...(threadId ? { threadId } : {}),
+    // byAgent is kept even when false: restoreTerminals treats a saved chat terminal without it as an agent's.
+    ...(threadId ? { threadId, byAgent: Boolean(opts.byAgent) } : {}),
     ...(opts.savedId ? { savedId: opts.savedId } : {}),
     ...(exec ? { exec: true } : {}),
     ...(opts.cwd && opts.cwd !== p.path ? { cwd: opts.cwd } : {}),
   });
-  if (threadId) closeOldAgentTerminals(projectId, threadId);
-  emit('terminal:opened', { projectId, ptyId, title: name, command: cmd });
-  changed(projectId);
+  if (threadId && opts.byAgent) closeOldAgentTerminals(projectId, threadId);
+  const lineage = threadLineage(threadId);
+  emit('terminal:opened', { projectId, ptyId, title: name, command: cmd, lineage });
+  emit('terminal:changed', { projectId, lineage });
+  saveSoon();
   // Type the command once the shell has drawn its first prompt (or after a moment, for a quiet shell).
   if (cmd && !exec) {
     const started = Date.now();
@@ -136,7 +147,7 @@ const KEEP_PER_CHAT = 3;
 
 /** Closes a chat's oldest agent-opened terminals beyond KEEP_PER_CHAT, skipping any still running a command. */
 function closeOldAgentTerminals(projectId: string, threadId: string) {
-  const own = [...opened].filter(([, o]) => o.projectId === projectId && o.threadId === threadId);
+  const own = [...opened].filter(([, o]) => o.projectId === projectId && o.threadId === threadId && o.byAgent);
   let extra = own.length - KEEP_PER_CHAT;
   for (const [id, o] of own) {
     if (extra <= 0) break;
@@ -173,9 +184,15 @@ function view(ptyId: string, o: Opened): TerminalView {
   };
 }
 
-/** A project's terminals in the order they were opened. */
-export function listTerminals(projectId: string): TerminalView[] {
-  return [...opened].filter(([, o]) => o.projectId === projectId).map(([id, o]) => view(id, o));
+/**
+ * A project's terminals in the order they were opened. With `threadId`, only the ones that chat's panel shows
+ * (inPanelOf): its own and its sub-sessions' at any depth (also in a sub-session's own worktree), plus, in a main
+ * chat, the project's terminals no chat owns.
+ */
+export function listTerminals(projectId: string, threadId?: string): TerminalView[] {
+  if (!threadId) return [...opened].filter(([, o]) => o.projectId === projectId).map(([id, o]) => view(id, o));
+  const isMain = !findThread(threadId)?.parentId;
+  return [...opened].filter(([, o]) => inPanelOf(threadLineage(o.threadId), threadId, isMain, o.projectId === projectId)).map(([id, o]) => view(id, o));
 }
 
 export function closeTerminal(ptyId: string) {
@@ -184,7 +201,7 @@ export function closeTerminal(ptyId: string) {
   if (o?.savedId && !o.restored) savedHooks?.closed(o.savedId, ptyId);
   forgetPty(ptyId);
   opened.delete(ptyId);
-  if (o) changed(o.projectId);
+  if (o) changed(o.projectId, o.threadId);
 }
 
 /** A stopped terminal again: its command in a new terminal (or a fresh shell), in place of the old tab. */
@@ -192,17 +209,17 @@ export function rerunTerminal(ptyId: string): { ptyId: string; title: string } {
   const o = opened.get(ptyId);
   if (!o) throw new Error('That terminal is gone.');
   closeTerminal(ptyId);
-  // A saved command's tab runs the saved record again (its current command, folder and status).
-  const again = o.savedId ? savedHooks?.rerun(o.savedId) : undefined;
+  // A saved command's tab runs the saved record again (its current command, folder and status), in the same chat.
+  const again = o.savedId ? savedHooks?.rerun(o.savedId, o.threadId) : undefined;
   if (again) return again;
-  return openTerminal(o.projectId, o.command, o.command ? o.title : undefined, o.threadId, { cwd: o.cwd });
+  return openTerminal(o.projectId, o.command, o.command ? o.title : undefined, o.threadId, { cwd: o.cwd, byAgent: o.byAgent });
 }
 
 /** Terminals whose shell is running (any project). */
-export function terminalsAlive(): { ptyId: string; projectId: string; title: string; threadId?: string; command?: string; startedAt: number }[] {
+export function terminalsAlive(): { ptyId: string; projectId: string; title: string; threadId?: string; byAgent?: boolean; command?: string; startedAt: number }[] {
   return [...opened]
     .filter(([id, o]) => !o.restored && ptyBuffer(id).alive)
-    .map(([ptyId, o]) => ({ ptyId, projectId: o.projectId, title: o.title, threadId: o.threadId, command: o.command, startedAt: o.startedAt }));
+    .map(([ptyId, o]) => ({ ptyId, projectId: o.projectId, title: o.title, threadId: o.threadId, byAgent: o.byAgent, command: o.command, startedAt: o.startedAt }));
 }
 
 /** Terminals still running a program, for the quit warning. */
@@ -257,7 +274,9 @@ export function restoreTerminals() {
       // A project whose folder is missing (renamed or moved) keeps its tabs: "Locate…" brings the folder back.
       if (!t.ptyId || !(getProject(t.projectId) ?? projectRecord(t.projectId))) continue;
       restorePty(t.ptyId, t.data + (t.wasAlive ? STOPPED_NOTE : ''));
-      opened.set(t.ptyId, { projectId: t.projectId, title: t.title, command: t.command, startedAt: t.startedAt, exitCode: t.exitCode, restored: true, threadId: t.threadId, savedId: t.savedId, exec: t.exec, cwd: t.cwd });
+      // Saved before chats owned the terminals the user opened: only an agent's terminals had a chat then.
+      const byAgent = t.byAgent ?? Boolean(t.threadId);
+      opened.set(t.ptyId, { projectId: t.projectId, title: t.title, command: t.command, startedAt: t.startedAt, exitCode: t.exitCode, restored: true, threadId: t.threadId, byAgent, savedId: t.savedId, exec: t.exec, cwd: t.cwd });
       const n = /^Terminal (\d+)$/.exec(t.title);
       if (n) counter = Math.max(counter, Number(n[1]));
     }
@@ -298,7 +317,7 @@ export function linkTerminal(ptyId: string, savedId: string) {
   const o = opened.get(ptyId);
   if (o) {
     o.savedId = savedId;
-    changed(o.projectId);
+    changed(o.projectId, o.threadId);
   }
 }
 
@@ -308,6 +327,6 @@ export function closeStoppedTabsOf(savedId: string) {
     if (o.savedId !== savedId || (!o.restored && ptyBuffer(id).alive)) continue;
     forgetPty(id);
     opened.delete(id);
-    changed(o.projectId);
+    changed(o.projectId, o.threadId);
   }
 }

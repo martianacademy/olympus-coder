@@ -256,6 +256,9 @@ const projectOrThrow = (id: string) => {
   return p;
 };
 
+/** A chat id passed by the renderer or a phone (anything else means no chat). */
+const chatArg = (id: unknown): string | undefined => (typeof id === 'string' && id ? id : undefined);
+
 const handlers: Record<string, (...args: any[]) => unknown> = {
   'app.state': () => appState(),
   'settings.update': (patch: Partial<Settings>) => {
@@ -355,9 +358,10 @@ const handlers: Record<string, (...args: any[]) => unknown> = {
   'pty.forget': (id: string) => forgetPty(id),
   /** An interactive login shell in the project folder, for the Code view's terminal panel. */
   /** Run button on a shell code block: a new terminal tab with the command typed in. */
-  'terminal.run': (projectId: string, command: string) => openTerminal(projectId, command),
-  'term.start': (projectId: string) => openTerminal(projectId).ptyId,
-  'terminal.list': (projectId: string) => listTerminals(projectId),
+  // threadId: the chat whose panel asked; its terminals are that chat's (listTerminals shows each chat only its own).
+  'terminal.run': (projectId: string, command: string, threadId?: string) => openTerminal(projectId, command, undefined, chatArg(threadId)),
+  'term.start': (projectId: string, threadId?: string) => openTerminal(projectId, undefined, undefined, chatArg(threadId)).ptyId,
+  'terminal.list': (projectId: string, threadId?: string) => listTerminals(projectId, chatArg(threadId)),
   'remote.status': () => remoteStatus(),
   'remote.enable': (on: boolean) => setRemoteEnabled(on),
   'remote.lan': (on: boolean) => setRemoteLan(on),

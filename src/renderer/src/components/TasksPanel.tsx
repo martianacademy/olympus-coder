@@ -10,6 +10,7 @@ import { TaskCard } from './TaskSubagentCard';
 import { ElicitationCard } from './ElicitationCard';
 import { PanelSkeleton } from './Skeleton';
 import { workspaceProjectId } from '@shared/worktree';
+import { inPanelOf } from '@shared/threadTree';
 
 export { liveNow };
 /** `loading`: this chat's list has not arrived yet (the panel shows a skeleton meanwhile). */
@@ -117,9 +118,19 @@ export function TasksPanel(props: {
   const [, setTick] = useState(0);
   const [allProcs, setProcs, procsLoaded] = useProcs();
   const now = liveNow(thread);
-  const childIdSet = new Set(data.children.map((c) => c.meta.id));
-  const parentProcs = allProcs.filter((p) => (p.source === 'agent' ? p.threadId === thread.id : p.projectId === thread.projectId || p.projectId === workspaceProjectId(thread)));
-  const subagentProcs = allProcs.filter((p) => p.source === 'agent' && p.threadId && childIdSet.has(p.threadId));
+  // Only this session's programs and its sub-sessions' (lineage: the owning chat and the chats above it); terminals
+  // follow the Terminal tab's rule (inPanelOf). Sub-sessions' agent commands go in their cards below.
+  const isMain = !thread.parentId;
+  const inProject = (p: RunningTask) => p.projectId === thread.projectId || p.projectId === workspaceProjectId(thread);
+  const ownProc = (p: RunningTask) => p.threadId === thread.id;
+  const underMe = (p: RunningTask) => !ownProc(p) && Boolean(p.lineage?.includes(thread.id));
+  const parentProcs = allProcs.filter((p) => ownProc(p) || (p.source === 'terminal' && inPanelOf(p.lineage ?? [], thread.id, isMain, inProject(p))));
+  const subagentProcs = allProcs.filter((p) => p.source === 'agent' && underMe(p));
+  /** A sub-session's terminal in this list: "Terminal · <that sub-session>". */
+  const terminalLabel = (p: RunningTask) => {
+    const child = underMe(p) ? data.children.find((c) => p.lineage!.includes(c.meta.id)) : undefined;
+    return child ? `Terminal · ${child.meta.title}` : 'Terminal';
+  };
   const liveChildren = data.children.filter((c) => LIVE.has(c.status));
   const doneChildren = data.children.filter((c) => !LIVE.has(c.status));
   const anyLive = liveChildren.length > 0 || props.running || now.tools.length > 0 || now.background.length > 0 || parentProcs.length > 0 || subagentProcs.length > 0;
@@ -245,7 +256,7 @@ export function TasksPanel(props: {
           <RunCard
             key={p.id}
             title={p.title}
-            label={p.source === 'terminal' ? 'Terminal' : agentLabel(props.agentDefs, p.agentId)}
+            label={p.source === 'terminal' ? terminalLabel(p) : agentLabel(props.agentDefs, p.agentId)}
             agent={p.agentId ? props.agentDefs[p.agentId] : undefined}
             proc={p}
             rel={rel}

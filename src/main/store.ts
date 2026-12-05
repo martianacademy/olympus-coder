@@ -7,7 +7,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import type { Project, SearchHit, Settings, Thread, ThreadItem, ThreadMeta, UserProfile } from '@shared/types';
 import { DEFAULT_THEME, migrateThemeColors } from '@shared/themes';
 import { parseWorktreeProjectId } from '@shared/worktree';
-import { moveError } from '@shared/threadTree';
+import { lineageOf, moveError } from '@shared/threadTree';
 import { chatMediaDir, removeChatMedia } from './acpContent';
 import { defaultSharedRoot, migrateLegacySharedRoot } from './sharedMigration';
 import { seedDefaultConnectors } from '@shared/defaultConnectors';
@@ -361,6 +361,12 @@ export function findThread(id: string): Thread | undefined {
   }
   return undefined;
 }
+
+/**
+ * A chat and the chats above it (its parent, that one's parent…), nearest first. Empty when the chat is gone.
+ * The right panel uses it to show a session its own work and its sub-sessions' work, and nobody else's.
+ */
+export const threadLineage = (id: string | undefined): string[] => lineageOf(id, findThread);
 
 export function createThread(projectId: string, agentId: string, extra: Partial<Thread> = {}): Thread {
   const now = Date.now();

@@ -17,7 +17,8 @@ export const savedApi = {
   saveFromTerminal: (ptyId: string) => call<SavedCommand>('saved.saveFromTerminal', ptyId),
   update: (id: string, patch: Partial<Pick<SavedCommand, 'title' | 'command' | 'cwd' | 'autoStart' | 'keepRunning'>>) => call<SavedCommand>('saved.update', id, patch),
   remove: (id: string) => call<void>('saved.delete', id),
-  run: (id: string) => call<Run>('saved.run', id),
+  /** `threadId`: the chat whose panel pressed Run; the new terminal is that chat's. */
+  run: (id: string, threadId?: string) => call<Run>('saved.run', id, threadId),
   stop: (id: string) => call<void>('saved.stop', id),
   notice: (projectId: string) => call<SavedNotice>('saved.notice', projectId),
   dismiss: (projectId: string, kind: 'restart' | 'guard', id?: string) => call<void>('saved.dismiss', projectId, kind, id),

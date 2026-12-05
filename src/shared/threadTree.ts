@@ -61,3 +61,27 @@ export function clearableMeta<T extends { parentId?: string; spawnedBy?: string;
 ): Pick<T, 'parentId' | 'spawnedBy' | 'disposable' | 'worktree'> {
   return { parentId: m.parentId, spawnedBy: m.spawnedBy, disposable: m.disposable, worktree: m.worktree };
 }
+
+/**
+ * A session and the sessions above it (its parent, that one's parent…), nearest first, read through `find`.
+ * Empty when the session is gone. A broken (cyclic) chain stops instead of looping.
+ */
+export function lineageOf(id: string | undefined, find: (id: string) => Pick<TreeNode, 'id' | 'parentId'> | undefined, max = 32): string[] {
+  const out: string[] = [];
+  let cur = id ? find(id) : undefined;
+  while (cur && out.length < max && !out.includes(cur.id)) {
+    out.push(cur.id);
+    cur = cur.parentId ? find(cur.parentId) : undefined;
+  }
+  return out;
+}
+
+/**
+ * Whether a terminal (or a program in one) shows in a session's right panel. `lineage` is its owning chat's
+ * (lineageOf): it shows in that chat and every chat above it, so a main session sees its sub-sessions' terminals and
+ * a sub-session sees only its own and its sub-sessions'. One no chat owns (opened from a project page, older than
+ * chat ownership, or whose chat was deleted) shows in the project's main sessions, so a running program stays reachable.
+ */
+export function inPanelOf(lineage: readonly string[], chatId: string, chatIsMain: boolean, sameProject: boolean): boolean {
+  return lineage.length ? lineage.includes(chatId) : chatIsMain && sameProject;
+}

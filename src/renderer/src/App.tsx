@@ -98,8 +98,19 @@ export default function App() {
       setWbOpen(false);
     }, 180);
   }, [isSheetWorkbench, setWbOpen]);
-  const [preview, setPreview] = useState<PreviewTarget | null>(null);
-  const previewCtx = useRef<{ projectId?: string; workbench: boolean; tasksAvailable?: boolean }>({ workbench: false });
+  // `chat`: the chat on screen. Each chat keeps its own file preview, as its right panel shows only its own work.
+  const previewCtx = useRef<{ projectId?: string; workbench: boolean; tasksAvailable?: boolean; chat?: string }>({ workbench: false });
+  const [previews, setPreviews] = useState<Record<string, PreviewTarget>>({});
+  const preview = previews[active?.id ?? ''] ?? null;
+  const setPreview = useCallback((p: PreviewTarget | null) => {
+    const k = previewCtx.current.chat ?? '';
+    setPreviews((all) => {
+      if (p) return { ...all, [k]: p };
+      if (!(k in all)) return all;
+      const { [k]: _gone, ...rest } = all;
+      return rest;
+    });
+  }, []);
 
   const openFileRef = useCallback((ref: string) => {
     setPreview({ ref, projectId: previewCtx.current.projectId, nonce: Date.now() });
@@ -516,9 +527,11 @@ export default function App() {
 
   const agentDefs = useMemo(() => Object.fromEntries(agents.defs.map((d) => [d.id, d])), [agents.defs]);
   const activeProjectId = workspaceId;
+  // The chat's Run button: the terminal belongs to that chat (its panel lists only its own terminals).
+  const activeChatId = active?.id;
   const runCommand = useCallback((cmd: string) => {
-    if (activeProjectId) void api.runInTerminal(activeProjectId, cmd);
-  }, [activeProjectId]);
+    if (activeProjectId) void api.runInTerminal(activeProjectId, cmd, activeChatId);
+  }, [activeProjectId, activeChatId]);
   const openThreadById = useCallback((id: string) => void openThread(id), [openThread]);
   // The heat toast's Show: the chat that started the program, with that program's terminal tab (or Tasks) open.
   const showTask = useCallback(
@@ -567,7 +580,7 @@ export default function App() {
   const showThread = Boolean(page === 'thread' && active && project && modeOf(active) === mode);
   const codeWorkbench = Boolean(mode === 'code' && showThread && active && active.projectId !== 'general');
   const chatTasksPanel = Boolean(!codeWorkbench && showThread && active && project);
-  previewCtx.current = { projectId: workspaceId ?? homeProject, workbench: codeWorkbench, tasksAvailable: codeWorkbench || chatTasksPanel };
+  previewCtx.current = { projectId: workspaceId ?? homeProject, workbench: codeWorkbench, tasksAvailable: codeWorkbench || chatTasksPanel, chat: active?.id ?? '' };
   const showSidebarOpenBtn = sbCollapsed || isDrawerSidebar;
   const closePreview = () => {
     setPreview(null);

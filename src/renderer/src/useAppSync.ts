@@ -219,6 +219,8 @@ export function useAppSync(params: AppSyncParams): { dark: boolean; refreshKey: 
           }
           break;
         case 'terminal:opened':
+          // Another chat's terminal (a sibling, or a chat not on screen) stays out of this chat's panel.
+          if (payload.lineage?.length && !(activeIdRef.current && payload.lineage.includes(activeIdRef.current))) break;
           addTerminal(payload.projectId, payload.ptyId);
           // A terminal opened elsewhere (the Mac, an agent) must not cover the chat on a phone, nor stream its output there.
           if (

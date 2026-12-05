@@ -116,7 +116,21 @@ export const Workbench = forwardRef<
   };
   useImperativeHandle(ref, () => ({ openFile, save: () => files.current?.saveActive() }));
 
-  const [webUrl, setWebUrl] = useState<string | null>(props.initialWebUrl ?? null);
+  // Each chat keeps its own Web page (a detached Web window is one browser window, so it keeps one page).
+  const webKey = only === 'web' ? '' : (props.thread?.id ?? '');
+  const webKeyRef = useRef(webKey);
+  webKeyRef.current = webKey;
+  const [webUrls, setWebUrls] = useState<Record<string, string>>(() => (props.initialWebUrl ? { [webKey]: props.initialWebUrl } : {}));
+  const webUrl = webUrls[webKey] ?? null;
+  const setWebUrl = useCallback((url: string | null) => {
+    const k = webKeyRef.current;
+    setWebUrls((all) => {
+      if (url) return all[k] === url ? all : { ...all, [k]: url };
+      if (!(k in all)) return all;
+      const { [k]: _gone, ...rest } = all;
+      return rest;
+    });
+  }, []);
   useEffect(() => {
     const on = (e: Event) => {
       const url = (e as CustomEvent<{ url: string }>).detail.url;
@@ -176,6 +190,12 @@ export const Workbench = forwardRef<
 
   const visibleTabs = allTabs.filter((t) => !detachedSet.has(t.id));
 
+  // Another chat came on screen without a Web page or file preview of its own: show its first tab instead of an empty one.
+  useEffect(() => {
+    if (only) return;
+    if ((props.tab === 'web' && !webUrl) || (props.tab === 'preview' && !props.preview)) props.onTab(visibleTabs[0]?.id ?? 'info');
+  });
+
   // If the active tab was just popped out into its own window, move to a neighbour (or close if none remain).
   useEffect(() => {
     if (only || !detachedSet.has(props.tab)) return;
@@ -216,7 +236,13 @@ export const Workbench = forwardRef<
           )}
           {visited.has('terminal') && (
             <div className="wb-pane" style={{ display: props.tab === 'terminal' ? 'flex' : 'none' }}>
-              <TerminalPanel projectId={props.project.id} visible={props.tab === 'terminal'} canCompose={Boolean(props.thread)} onClose={only ? () => {} : props.onClose} />
+              <TerminalPanel
+                projectId={props.project.id}
+                threadId={props.thread?.id}
+                visible={props.tab === 'terminal'}
+                canCompose={Boolean(props.thread)}
+                onClose={only ? () => {} : props.onClose}
+              />
             </div>
           )}
           {props.tab === 'tasks' && props.thread && (

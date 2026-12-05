@@ -14,7 +14,8 @@ const dot = (c: SavedCommand) => (c.lastStatus === 'running' ? 'live' : c.lastSt
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** The "stopped when Olympus closed" strip and guard notices, above the terminals. Nothing when there is nothing. */
-export function SavedStrip({ projectId, list, notice, onShow }: { projectId: string; list: SavedCommand[]; notice: SavedNotice; onShow: (ptyId: string) => void }) {
+/** `threadId`: the chat whose panel this is; a command started from here runs in a terminal of that chat. */
+export function SavedStrip({ projectId, threadId, list, notice, onShow }: { projectId: string; threadId?: string; list: SavedCommand[]; notice: SavedNotice; onShow: (ptyId: string) => void }) {
   const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState('');
   const stopped = notice.stoppedByRestart.map((id) => list.find((c) => c.id === id)).filter((c): c is SavedCommand => Boolean(c));
@@ -22,7 +23,7 @@ export function SavedStrip({ projectId, list, notice, onShow }: { projectId: str
   const run = async (c: SavedCommand) => {
     setError('');
     try {
-      onShow((await savedApi.run(c.id)).ptyId);
+      onShow((await savedApi.run(c.id, threadId)).ptyId);
     } catch (e) {
       setError(errText(e));
     }
@@ -94,7 +95,7 @@ export function SavedStrip({ projectId, list, notice, onShow }: { projectId: str
 }
 
 /** The project's saved commands, folded under one quiet header. Nothing when none are saved. */
-export function SavedList({ list, open, onToggle, onShow }: { list: SavedCommand[]; open: boolean; onToggle: () => void; onShow: (ptyId: string) => void }) {
+export function SavedList({ list, threadId, open, onToggle, onShow }: { list: SavedCommand[]; threadId?: string; open: boolean; onToggle: () => void; onShow: (ptyId: string) => void }) {
   if (!list.length) return null;
   const running = list.filter((c) => c.lastStatus === 'running').length;
   return (
@@ -107,7 +108,7 @@ export function SavedList({ list, open, onToggle, onShow }: { list: SavedCommand
       {open && (
         <div className="saved-rows">
           {list.map((c) => (
-            <SavedRow key={c.id} c={c} onShow={onShow} />
+            <SavedRow key={c.id} c={c} threadId={threadId} onShow={onShow} />
           ))}
         </div>
       )}
@@ -115,7 +116,7 @@ export function SavedList({ list, open, onToggle, onShow }: { list: SavedCommand
   );
 }
 
-function SavedRow({ c, onShow }: { c: SavedCommand; onShow: (ptyId: string) => void }) {
+function SavedRow({ c, threadId, onShow }: { c: SavedCommand; threadId?: string; onShow: (ptyId: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState('');
@@ -163,7 +164,7 @@ function SavedRow({ c, onShow }: { c: SavedCommand; onShow: (ptyId: string) => v
               </button>
             </>
           ) : (
-            <button className="btn ghost icon" data-testid="saved-run" title={`Run in a new terminal: ${commandTip(c.command)}`} aria-label="Run" onClick={() => void act(async () => onShow((await savedApi.run(c.id)).ptyId))}>
+            <button className="btn ghost icon" data-testid="saved-run" title={`Run in a new terminal: ${commandTip(c.command)}`} aria-label="Run" onClick={() => void act(async () => onShow((await savedApi.run(c.id, threadId)).ptyId))}>
               <Play size={12} />
             </button>
           )}

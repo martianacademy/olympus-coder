@@ -367,11 +367,11 @@ await test('set_timer: argument checks, small declaration, fires "[Olympus Coder
 await test('jobwatch: a finished terminal command sends nothing by default (0 ps scans), and a message when the setting is on', async () => {
   stubStore = true;
   const J = await import(`${APP}/src/main/jobwatch.ts?stubbed`);
-  const run = async (on) => {
+  const run = async (on, byAgent = true) => {
     globalThis.__T.settings = { notifyAgentsWhenWorkEnds: on };
     globalThis.__T.notified = [];
     globalThis.__T.scans = 0;
-    globalThis.__T.tasks = [{ id: `t-${on}`, threadId: 'chat-1', source: 'terminal', ptyId: 'pty-1', title: 'build', secs: 30 }];
+    globalThis.__T.tasks = [{ id: `t-${on}-${byAgent}`, threadId: 'chat-1', byAgent, source: 'terminal', ptyId: 'pty-1', title: 'build', secs: 30 }];
     await J.tick();
     globalThis.__T.tasks = [];
     await J.tick();
@@ -383,6 +383,8 @@ await test('jobwatch: a finished terminal command sends nothing by default (0 ps
   assert.equal(sent.scans, 3);
   assert.equal(sent.notified.length, 1);
   assert.match(sent.notified[0][1], /^\[Olympus Coder\] The command in terminal "build"/);
+  // A terminal the user opened in the chat's panel: the chat owns it, but the agent is not told about the user's commands.
+  assert.deepEqual((await run(true, false)).notified, []);
 });
 
 rmSync(TMP, { recursive: true, force: true });

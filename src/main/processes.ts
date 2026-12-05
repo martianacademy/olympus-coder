@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import type { ProcAction, RunningTask } from '@shared/types';
 import { agentProcesses } from './agents';
 import { ptyPid, writePty } from './pty';
+import { threadLineage } from './store';
 import { terminalsAlive } from './terminals';
 
 /**
@@ -230,8 +231,20 @@ async function scanRunningTasks(): Promise<RunningTask[]> {
     const top = tree[0];
     // The shell itself may run the loop, its children coming and going: time the terminal's command, not them.
     const base = summarize(`terminal:${t.ptyId}`, top, tree);
-    out.push({ ...base, secs: t.command ? Math.round((Date.now() - t.startedAt) / 1000) : base.secs, source: 'terminal', title: t.title, command: t.command, ptyId: t.ptyId, projectId: t.projectId, threadId: t.threadId });
+    out.push({
+      ...base,
+      secs: t.command ? Math.round((Date.now() - t.startedAt) / 1000) : base.secs,
+      source: 'terminal',
+      title: t.title,
+      command: t.command,
+      ptyId: t.ptyId,
+      projectId: t.projectId,
+      threadId: t.threadId,
+      ...(t.byAgent ? { byAgent: true } : {}),
+    });
   }
+  // Which chats a program counts for: its own and the ones above it (the Tasks panel shows a session its sub-sessions' work).
+  for (const task of out) if (task.threadId) task.lineage = threadLineage(task.threadId);
   return out.sort((a, b) => b.cpu - a.cpu);
 }
 

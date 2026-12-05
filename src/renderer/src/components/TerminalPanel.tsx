@@ -12,11 +12,11 @@ import { FindBar, TestBar } from './TerminalBars';
 import { SavedList, SavedStrip } from './SavedCommands';
 import { useSavedCommands, savedApi } from '../savedCommandsApi';
 import { devServerUrl, openWebPreview } from './WebPreview';
-import { activeTerminal, addTerminal } from '../terminalBus';
+import { activeTerminal, addTerminal, terminalListKey, wantedTerminal } from '../terminalBus';
 
 export { addTerminal };
 
-/** Projects whose Terminal tab already opened its first shell by itself this app session. */
+/** Terminal lists (a project, or a chat in it) that already opened their first shell by themselves this app session. */
 const autoOpened = new Set<string>();
 
 const dotClass = (t: TerminalView) => (t.alive ? 'live' : t.restored ? 'stopped' : t.exitCode && t.exitCode !== 0 ? 'fail' : 'done');
@@ -26,10 +26,16 @@ const stateText = (t: TerminalView) =>
 /**
  * Multi-tab PTY terminal workspace with live test-runner parsing, dev-server detection,
  * port-conflict resolution, and one-tap "Ask agent to fix" chat composition.
+ *
+ * With `threadId` it is that chat's terminals only: the ones it owns and its sub-sessions' (the main process filters,
+ * src/main/terminals.ts listTerminals), and a shell or command started here belongs to that chat.
  */
-export function TerminalPanel({ projectId, visible, canCompose, onClose }: { projectId: string; visible: boolean; canCompose: boolean; onClose: () => void }) {
+export function TerminalPanel({ projectId, threadId, visible, canCompose, onClose }: { projectId: string; threadId?: string; visible: boolean; canCompose: boolean; onClose: () => void }) {
+  const listKey = terminalListKey(projectId, threadId);
+  const shownKey = useRef(listKey);
+  shownKey.current = listKey;
   const [list, setList] = useState<TerminalView[] | null>(null);
-  const [active, setActiveState] = useState<string | null>(activeTerminal.get(projectId) ?? null);
+  const [active, setActiveState] = useState<string | null>(activeTerminal.get(listKey) ?? null);
   const [copied, setCopied] = useState(false);
   const [testCmd, setTestCmd] = useState<string | null>(null);
   useEffect(() => {
@@ -85,18 +91,18 @@ export function TerminalPanel({ projectId, visible, canCompose, onClose }: { pro
   };
 
   const setActive = (id: string | null) => {
-    if (id) activeTerminal.set(projectId, id);
+    if (id) activeTerminal.set(listKey, id);
     setActiveState(id);
   };
 
   const runCommand = async (command: string, preferId?: string) => {
     const idle = (tabs: TerminalView[]) => tabs.find((t) => t.ptyId === preferId && t.alive && !t.busy) ?? tabs.find((t) => t.command === command && t.alive && !t.busy);
-    const target = idle(await api.terminalList(projectId));
+    const target = idle(await api.terminalList(projectId, threadId));
     if (target) {
       newCommand(target.ptyId);
       setActive(target.ptyId);
       await api.ptyWrite(target.ptyId, `${command}\r`);
-    } else await api.runInTerminal(projectId, command);
+    } else await api.runInTerminal(projectId, command, threadId);
   };
 
   const markError = (id: string, on: boolean) => setErrored((e) => (Boolean(e[id]) === on ? e : { ...e, [id]: on }));
@@ -126,17 +132,21 @@ export function TerminalPanel({ projectId, visible, canCompose, onClose }: { pro
 
   const refresh = useCallback(
     async (focus?: string) => {
-      const l = await api.terminalList(projectId);
+      const l = await api.terminalList(projectId, threadId);
+      if (shownKey.current !== listKey) return l; // another chat came on screen meanwhile
       setList(l);
+      // A terminal asked for (addTerminal) waits until a list that shows it comes up: it may be another chat's.
+      const wanted = wantedTerminal.get(projectId);
+      const has = (id: string | null | undefined): id is string => Boolean(id && l.some((t) => t.ptyId === id));
+      if (has(wanted)) wantedTerminal.delete(projectId);
       setActiveState((a) => {
-        const want = focus ?? activeTerminal.get(projectId) ?? a;
-        const pick = want && l.some((t) => t.ptyId === want) ? want : (l[l.length - 1]?.ptyId ?? null);
-        if (pick) activeTerminal.set(projectId, pick);
+        const pick = [focus, wanted, activeTerminal.get(listKey), a].find(has) ?? l[l.length - 1]?.ptyId ?? null;
+        if (pick) activeTerminal.set(listKey, pick);
         return pick;
       });
       return l;
     },
-    [projectId],
+    [projectId, threadId, listKey],
   );
 
   const adding = useRef(false);
@@ -144,7 +154,7 @@ export function TerminalPanel({ projectId, visible, canCompose, onClose }: { pro
     if (adding.current) return;
     adding.current = true;
     try {
-      await refresh(await api.termStart(projectId));
+      await refresh(await api.termStart(projectId, threadId));
     } finally {
       adding.current = false;
     }
@@ -156,12 +166,12 @@ export function TerminalPanel({ projectId, visible, canCompose, onClose }: { pro
   }, [refresh]);
 
   useEffect(() => {
-    if (visible && list && !list.length && !autoOpened.has(projectId)) {
-      autoOpened.add(projectId);
+    if (visible && list && !list.length && !autoOpened.has(listKey)) {
+      autoOpened.add(listKey);
       void add();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, list, projectId]);
+  }, [visible, list, listKey]);
 
   useEffect(() => {
     const on = (e: Event) => {
@@ -169,14 +179,15 @@ export function TerminalPanel({ projectId, visible, canCompose, onClose }: { pro
       if (d.projectId === projectId) void refresh(d.ptyId);
     };
     window.addEventListener('olympus:terminal-added', on);
+    // A sub-session in a worktree of its own has its terminals under another project id: its lineage still names this chat.
     const off = onEvent((ch, p) => {
-      if (ch === 'terminal:changed' && p.projectId === projectId) void refresh();
+      if (ch === 'terminal:changed' && (p.projectId === projectId || (threadId && p.lineage?.includes(threadId)))) void refresh();
     });
     return () => {
       window.removeEventListener('olympus:terminal-added', on);
       off();
     };
-  }, [projectId, refresh]);
+  }, [projectId, threadId, refresh]);
 
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -298,7 +309,7 @@ export function TerminalPanel({ projectId, visible, canCompose, onClose }: { pro
           onDismiss={() => setResults((all) => ({ ...all, [current.ptyId]: null }))}
         />
       )}
-      <SavedStrip projectId={projectId} list={saved.list} notice={saved.notice} onShow={(id) => void refresh(id)} />
+      <SavedStrip projectId={projectId} threadId={threadId} list={saved.list} notice={saved.notice} onShow={(id) => void refresh(id)} />
       <div className="terminal-stack">
         {tabs.map((t) => (
           <div key={t.ptyId} className="term-slot" style={{ display: t.ptyId === active ? 'block' : 'none' }}>
@@ -386,7 +397,7 @@ export function TerminalPanel({ projectId, visible, canCompose, onClose }: { pro
           </div>
         )}
       </div>
-      <SavedList list={saved.list} open={savedOpen} onToggle={() => setSavedOpen((v) => !v)} onShow={(id) => void refresh(id)} />
+      <SavedList list={saved.list} threadId={threadId} open={savedOpen} onToggle={() => setSavedOpen((v) => !v)} onShow={(id) => void refresh(id)} />
     </div>
   );
 }

@@ -945,12 +945,15 @@ export interface DeskEvents {
   'lock:state': LockState;
   'pty:data': { ptyId: string; data: string; end: number };
   'pty:exit': { ptyId: string; exitCode: number };
-  /** A terminal the app opened for the user (Run button, or an agent's run_in_terminal): show it in the workbench. */
-  'terminal:opened': { projectId: string; ptyId: string; title: string; command?: string };
+  /**
+   * A terminal the app opened for the user (Run button, or an agent's run_in_terminal): show it in the workbench.
+   * `lineage`: the chat that owns it and the chats above it (src/main/store.ts threadLineage); empty when no chat owns it.
+   */
+  'terminal:opened': { projectId: string; ptyId: string; title: string; command?: string; lineage?: string[] };
   /** A program has kept several cores busy for about a minute, or the Mac reports it is getting hot. */
   'heat:alert': { reason: 'cpu' | 'thermal'; thermal: string; task?: RunningTask };
-  /** A project's terminal list changed (opened, closed, exited, restarted). */
-  'terminal:changed': { projectId: string };
+  /** A project's terminal list changed (opened, closed, exited, restarted). `lineage` as in terminal:opened. */
+  'terminal:changed': { projectId: string; lineage?: string[] };
   /** A project's saved commands changed (saved, edited, deleted, started, stopped). */
   'savedcmd:changed': { projectId: string };
   'schedules:changed': ScheduledTask[];
@@ -1167,7 +1170,7 @@ export interface TerminalView {
   /** Came back after a restart: its output only; the process ended when Olympus closed. */
   restored?: boolean;
   startedAt: number;
-  /** The chat whose agent opened it. */
+  /** The chat it belongs to: the one whose agent opened it, or the one whose panel the user opened it from. */
   threadId?: string;
   /** Started from this saved command (src/shared/savedCommands.ts). */
   savedId?: string;
@@ -1189,6 +1192,10 @@ export interface RunningTask {
   threadId?: string;
   /** The tool card in that chat this command belongs to. */
   toolItemId?: string;
+  /** That chat and the chats above it, nearest first (src/main/store.ts threadLineage). Empty or absent: no chat owns it. */
+  lineage?: string[];
+  /** A terminal the chat's agent opened itself (run_in_terminal), not one the user opened in that chat's panel. */
+  byAgent?: boolean;
   ptyId?: string;
   projectId?: string;
   rootPid: number;

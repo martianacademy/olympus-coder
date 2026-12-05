@@ -148,7 +148,8 @@ export function PanelApp({ tool, url }: { tool: PanelTool; url?: string }) {
             }
             break;
           case 'terminal:opened':
-            addTerminal(payload.projectId, payload.ptyId);
+            // Only this chat's terminals (its own and its sub-sessions'), as in the main window.
+            if (!payload.lineage?.length || (threadId.current && payload.lineage.includes(threadId.current))) addTerminal(payload.projectId, payload.ptyId);
             break;
           case 'menu':
             if (payload === 'save') workbench.current?.save();
