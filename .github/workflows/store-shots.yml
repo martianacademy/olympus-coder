@@ -6,6 +6,9 @@ name: Store screenshots (Windows)
 
 on:
   workflow_dispatch:
+  # GitHub can dispatch a workflow by name only from the default branch: a push to this branch starts it instead.
+  push:
+    branches: [store-shots]
 
 permissions:
   contents: read
