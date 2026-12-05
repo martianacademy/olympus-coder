@@ -138,7 +138,7 @@ export function UsagePage({ defs, statuses, onOpenThread, onClose }: { defs: Age
 
   return (
     <>
-      <div className="main-head">
+      <div className="main-head usage-head">
         <Gauge size={17} />
         <span className="title">Usage</span>
         <div className="spacer" />
@@ -208,7 +208,7 @@ export function UsagePage({ defs, statuses, onOpenThread, onClose }: { defs: Age
           </div>
 
           <div className="card" style={{ padding: 16 }}>
-            <div className="row" style={{ marginBottom: 12 }}>
+            <div className="row usage-chart-head" style={{ marginBottom: 12 }}>
               <BarChart3 size={16} />
               <b>Tokens per day</b>
               <div className="spacer" />
@@ -232,55 +232,61 @@ export function UsagePage({ defs, statuses, onOpenThread, onClose }: { defs: Age
             </div>
             <div className="row small muted" style={{ justifyContent: 'space-between', marginTop: 6 }}>
               <span>{sum?.byDay[0]?.day.slice(5)}</span>
-              <span className="row" style={{ gap: 12 }}>
+              <span>Today</span>
+            </div>
+            {agentIds.length > 0 && (
+              <div className="usage-legend small muted">
                 {agentIds.map((a) => (
-                  <span key={a} className="row" style={{ gap: 5 }}>
+                  <span key={a} className="usage-legend-item">
                     <span className="legend-dot" style={{ background: defOf[a]?.color ?? 'var(--muted)' }} /> {defOf[a]?.name ?? a}
                   </span>
                 ))}
-              </span>
-              <span>Today</span>
-            </div>
+              </div>
+            )}
           </div>
 
           {agentIds.length > 0 && (
             <div className="card" style={{ padding: 16 }}>
               <b>By agent</b>
-              <table className="usage-table">
-                <thead>
-                  <tr>
-                    <th>Agent</th>
-                    <th>Turns</th>
-                    <th>Input</th>
-                    <th>Output</th>
-                    <th>Cache read</th>
-                    <th>Cache write</th>
-                    <th>Total</th>
-                    <th>Cost est.</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {agentIds.map((a) => {
-                    const t = sum!.byAgent[a];
-                    return (
-                      <tr key={a}>
-                        <td className="row" style={{ gap: 6 }}>
-                          {defOf[a] && <AgentLogo def={defOf[a]} size={18} />} {defOf[a]?.name ?? a}
-                        </td>
-                        <td>{t.turns}</td>
-                        <td>{fmtTokens(t.input)}</td>
-                        <td>{fmtTokens(t.output)}</td>
-                        <td>{fmtTokens(t.cacheRead)}</td>
-                        <td>{fmtTokens(t.cacheWrite)}</td>
-                        <td>
-                          <b>{fmtTokens(t.total)}</b>
-                        </td>
-                        <td>{t.cost > 0 ? fmtCost(t.cost) : '—'}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+              <div className="usage-table-wrap">
+                <table className="usage-table">
+                  <thead>
+                    <tr>
+                      <th>Agent</th>
+                      <th>Turns</th>
+                      <th>Input</th>
+                      <th>Output</th>
+                      <th>Cache read</th>
+                      <th>Cache write</th>
+                      <th>Total</th>
+                      <th>Cost est.</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {agentIds.map((a) => {
+                      const t = sum!.byAgent[a];
+                      return (
+                        <tr key={a}>
+                          <td>
+                            <span className="row" style={{ gap: 6 }}>
+                              {defOf[a] && <AgentLogo def={defOf[a]} size={18} />} {defOf[a]?.name ?? a}
+                            </span>
+                          </td>
+                          <td>{t.turns}</td>
+                          <td>{fmtTokens(t.input)}</td>
+                          <td>{fmtTokens(t.output)}</td>
+                          <td>{fmtTokens(t.cacheRead)}</td>
+                          <td>{fmtTokens(t.cacheWrite)}</td>
+                          <td>
+                            <b>{fmtTokens(t.total)}</b>
+                          </td>
+                          <td>{t.cost > 0 ? fmtCost(t.cost) : '—'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 

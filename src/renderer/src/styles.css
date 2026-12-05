@@ -477,6 +477,26 @@ button.pill { background: transparent; font: inherit; font-size: .86em; color: v
 .usage-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: .9em; font-variant-numeric: tabular-nums; }
 .usage-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .usage-table td { padding: 7px 8px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.usage-chart-head { flex-wrap: wrap; row-gap: 4px; }
+.usage-chart-head > b { white-space: nowrap; }
+/* The legend gets its own row and wraps, so many agents never push the page sideways on a phone. */
+.usage-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin-top: 8px; }
+.usage-legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+/* A narrow card scrolls the table sideways inside itself (agent column stays put) instead of widening the page. */
+.usage-table-wrap { overflow-x: auto; margin-top: 10px; overscroll-behavior-x: contain; }
+.usage-table-wrap > .usage-table { margin-top: 0; }
+.usage-table th, .usage-table td { white-space: nowrap; }
+.usage-table th:first-child, .usage-table td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
+/* In a header row the segmented control sits in the middle like the title, not at the top (see the .seg rule). */
+.main-head .seg { align-self: center; }
+/* Small phones: the Usage header (title, 7/30/90 days, close) fits without pushing ✕ off the screen. */
+@media (max-width: 400px) {
+  .usage-head { gap: 6px; }
+  .usage-head .seg button { padding: 6px 8px; }
+}
+@media (max-width: 370px) {
+  .usage-head .title { display: none; }
+}
 .profile-limits { padding: 8px 10px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
 .meter .row > span:first-child { white-space: nowrap; }
 .meter .row > span:last-child { text-align: right; }
