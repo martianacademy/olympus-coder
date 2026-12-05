@@ -377,9 +377,9 @@ try {
         assert.ok(wheel.length === 1 && wheel[0].dy === -60, JSON.stringify(wheel));
         assert.ok((await got({ action: 'click', ...px(100, 100), keys: 'Shift' })).ev.find((e) => e.k === 'down').mods & 0x20000);
         const n = canvasEvents().length;
-        await act(CANVAS, 'type', { text: 'Suru 1' });
+        await act(CANVAS, 'type', { text: 'Alex 1' });
         await sleep(300);
-        assert.equal(canvasEvents().slice(n).filter((e) => e.k === 'keydown').map((e) => e.c).join(''), 'Suru 1');
+        assert.equal(canvasEvents().slice(n).filter((e) => e.k === 'keydown').map((e) => e.c).join(''), 'Alex 1');
       });
       await electronTest('mouse in Electron, at a button seen only in the picture', async () => {
         const out = await until(ELECTRON, /button "Add one"/, 15_000);

@@ -160,7 +160,7 @@ export function ProfileModal({ profile, onSave, onClose }: { profile: UserProfil
             </div>
           </div>
           <div className="grid-2">
-            {field('name', 'Name', 'e.g. Suru')}
+            {field('name', 'Name', 'e.g. Alex')}
             {field('email', 'Email', 'you@example.com', 'email')}
             {field('role', 'Role / title', 'e.g. Founder, Full-stack dev')}
             {field('location', 'Location', 'e.g. Jaipur, India')}

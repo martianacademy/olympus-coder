@@ -433,8 +433,8 @@ await test('auth methods: terminal, agent, Codex api-key (_meta), env_var with s
 });
 
 await test('auth status: spec auth/status (Claude), Codex _auth/status_update, logged out, junk', () => {
-  const claude = A.parseAuthStatus({ state: 'authenticated', accounts: [{ label: 'Suru', email: 'a@b.c', active: true, _meta: { claudeCode: { kind: 'account', plan: 'Claude Max' } } }] }, 5);
-  assert.deepEqual(claude, { state: 'authenticated', kind: 'account', accounts: [{ label: 'Suru', email: 'a@b.c', plan: 'Claude Max', active: true }], at: 5 });
+  const claude = A.parseAuthStatus({ state: 'authenticated', accounts: [{ label: 'Alex', email: 'a@b.c', active: true, _meta: { claudeCode: { kind: 'account', plan: 'Claude Max' } } }] }, 5);
+  assert.deepEqual(claude, { state: 'authenticated', kind: 'account', accounts: [{ label: 'Alex', email: 'a@b.c', plan: 'Claude Max', active: true }], at: 5 });
   assert.equal(A.activeAccount(claude).plan, 'Claude Max');
   const codex = A.parseAuthStatus({ authStatus: { kind: 'account', label: 'ChatGPT', account: { email: 'x@y.z', plan: 'pro' } } }, 6);
   assert.equal(codex.state, 'authenticated');

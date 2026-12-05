@@ -82,10 +82,10 @@ function makePortalHarness({ ghCreatedAt = '2022-01-10T00:00:00Z', ghEmail = nul
         return Response.json({ access_token: 'gho_mock_access_token' });
       }
       if (u.endsWith('/user')) {
-        return Response.json({ id: 424242, login: 'suru', email: ghEmail, created_at: ghCreatedAt });
+        return Response.json({ id: 424242, login: 'dev-user', email: ghEmail, created_at: ghCreatedAt });
       }
       if (u.endsWith('/user/emails')) {
-        return Response.json([{ email: 'suru.martian@gmail.com', primary: true, verified: true }]);
+        return Response.json([{ email: 'dev-user@example.com', primary: true, verified: true }]);
       }
       throw new Error(`Unexpected OAuth upstream URL: ${u}`);
     },
@@ -148,7 +148,7 @@ await test('GitHub OAuth CLI loopback flow: validates cli_port, enforces CSRF no
   assert.equal(localRedirect.origin, 'http://127.0.0.1:54321');
   assert.equal(localRedirect.pathname, '/callback');
   assert.equal(localRedirect.searchParams.get('state'), 'cli_nonce_abcdef1234567890');
-  assert.equal(localRedirect.searchParams.get('email'), 'suru.martian@gmail.com');
+  assert.equal(localRedirect.searchParams.get('email'), 'dev-user@example.com');
   const issuedToken = localRedirect.searchParams.get('token');
   assert.match(issuedToken, /^oly_live_[a-f0-9]{48}$/);
 

@@ -33,7 +33,7 @@ test('mediaKindFromHref identifies local images, videos, and audio across path s
   assert.equal(mediaKindFromHref('/tmp/photo.heic'), 'image');
   assert.equal(mediaKindFromHref('~/Desktop/diagram.svg'), 'image');
   assert.equal(mediaKindFromHref('./docs/hero.jpg'), 'image');
-  assert.equal(mediaKindFromHref('C:\\Users\\suru\\card.png'), 'image');
+  assert.equal(mediaKindFromHref('C:\\Users\\dev\\card.png'), 'image');
   assert.equal(mediaKindFromHref('file:///tmp/demo.mp4'), 'video');
   assert.equal(mediaKindFromHref('/tmp/clip.MOV'), 'video');
   assert.equal(mediaKindFromHref('/tmp/voice.m4a'), 'audio');

@@ -17,8 +17,8 @@ registerHooks({
 const { taskThread, taskPlace } = await import(`${APP}/src/renderer/src/taskPlace.ts`);
 
 const projects = [
-  { id: 'p1', name: 'ml-prize-hunter' },
-  { id: 'p2', name: 'oss-bounty-hunter' },
+  { id: 'p1', name: 'ml-experiments' },
+  { id: 'p2', name: 'api-server' },
 ];
 const threads = [
   { id: 't1', projectId: 'p1', title: 'Train the model', updatedAt: 100 },
@@ -43,19 +43,19 @@ function test(name, fn) {
 
 test("an agent's program: its own chat and project", () => {
   assert.equal(taskThread({ threadId: 't2', projectId: 'p1' }, threads).id, 't2');
-  assert.deepEqual(taskPlace({ threadId: 't2', projectId: 'p1' }, threads, projects), { project: 'ml-prize-hunter', chat: 'Older chat' });
+  assert.deepEqual(taskPlace({ threadId: 't2', projectId: 'p1' }, threads, projects), { project: 'ml-experiments', chat: 'Older chat' });
 });
 test("a terminal the user opened (no chat): the project's most recent non-worktree chat", () => {
   assert.equal(taskThread({ projectId: 'p1' }, threads).id, 't1');
-  assert.deepEqual(taskPlace({ projectId: 'p1' }, threads, projects), { project: 'ml-prize-hunter', chat: 'Train the model' });
+  assert.deepEqual(taskPlace({ projectId: 'p1' }, threads, projects), { project: 'ml-experiments', chat: 'Train the model' });
 });
 test("a worktree chat's terminal (virtual project id): that chat, named by the real project", () => {
   assert.equal(taskThread({ projectId: 'p1__wt_t4' }, threads).id, 't4');
-  assert.deepEqual(taskPlace({ projectId: 'p1__wt_t4' }, threads, projects), { project: 'ml-prize-hunter', chat: 'Worktree chat' });
+  assert.deepEqual(taskPlace({ projectId: 'p1__wt_t4' }, threads, projects), { project: 'ml-experiments', chat: 'Worktree chat' });
 });
 test('a chat not loaded in this window still opens by id; project from the task', () => {
   assert.deepEqual(taskThread({ threadId: 'zz', projectId: 'p2' }, threads), { id: 'zz', meta: undefined });
-  assert.deepEqual(taskPlace({ threadId: 'zz', projectId: 'p2' }, threads, projects), { project: 'oss-bounty-hunter' });
+  assert.deepEqual(taskPlace({ threadId: 'zz', projectId: 'p2' }, threads, projects), { project: 'api-server' });
 });
 test('Chat mode (general project) reads "Chat"', () => {
   assert.deepEqual(taskPlace({ threadId: 'g1' }, threads, projects), { project: 'Chat', chat: 'Quick question' });

@@ -527,7 +527,7 @@ try {
   await test('prompt answer, two boxes in a row, a late box, alert', async () => {
     const t = await open('/dialogs');
     assert.match(await act('click', t, { text: 'Prompt' }), /prompt box: "Your name\?" \(default "Anon"\)/);
-    await tool('browser_dialog', { tabId: t, accept: true, text: 'Suru' });
+    await tool('browser_dialog', { tabId: t, accept: true, text: 'Alex' });
     await act('click', t, { text: 'Two' });
     assert.match(await tool('browser_dialog', { tabId: t, accept: true }), /Second\?/);
     await tool('browser_dialog', { tabId: t, accept: false });
@@ -536,7 +536,7 @@ try {
     await assert.rejects(() => read(t), /Late one\?/);
     await tool('browser_dialog', { tabId: t, accept: true });
     await act('click', t, { text: 'Alert' });
-    assert.equal(await logOf(t), 'prompt=Suru ; two=true,false ; late=true ; alerted');
+    assert.equal(await logOf(t), 'prompt=Alex ; two=true,false ; late=true ; alerted');
   });
   await test('"Leave site?": open, reload and close say so at once; stay and leave both work', async () => {
     const t = await open('/unload');

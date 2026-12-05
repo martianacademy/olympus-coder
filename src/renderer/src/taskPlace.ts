@@ -15,7 +15,7 @@ export function taskThread(t: Pick<RunningTask, 'threadId' | 'projectId'>, threa
   return meta ? { id: meta.id, meta } : undefined;
 }
 
-/** The program's project and chat in words ("ml-prize-hunter", "Train the model"); either may be unknown. */
+/** The program's project and chat in words ("ml-experiments", "Train the model"); either may be unknown. */
 export function taskPlace(t: Pick<RunningTask, 'threadId' | 'projectId'>, threads: ThreadMeta[], projects: Pick<Project, 'id' | 'name'>[]): { project?: string; chat?: string } {
   const th = taskThread(t, threads);
   const pid = (t.projectId && (parseWorktreeProjectId(t.projectId)?.projectId ?? t.projectId)) || th?.meta?.projectId;
