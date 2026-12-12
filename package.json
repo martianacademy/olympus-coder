@@ -161,8 +161,7 @@
         "en-US"
       ],
       "capabilities": [
-        "runFullTrust",
-        "unvirtualizedResources"
+        "runFullTrust"
       ],
       "customManifestPath": "appxmanifest.xml",
       "minVersion": "10.0.18362.0",

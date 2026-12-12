@@ -2,19 +2,18 @@
 <!--
   Olympus Coder MSIX manifest for the Microsoft Store (electron-builder `appx` target, `build.appx.customManifestPath`).
   It is electron-builder's own template (node_modules/app-builder-lib/templates/appx/appxmanifest.xml); the ${...}
-  macros are filled from `build.appx` in package.json. The only addition is the desktop6 block in <Properties>:
-  file-system and registry write virtualization are OFF, so what Olympus and the tools it starts write under
-  %APPDATA% / %LOCALAPPDATA% / HKCU (npm install -g from "Install agent", agent CLIs, the built-in terminal) lands in
-  the real user folders, where the user's own terminal sees it. That needs the restricted capability
-  `unvirtualizedResources` (set in `build.appx.capabilities`), which the Store reviews with a written justification.
+  macros are filled from `build.appx` in package.json. Windows' default write virtualization applies: inside the
+  package (the app, its agents and its built-in terminal all carry the package identity), NEW folders under %APPDATA% /
+  %LOCALAPPDATA% and HKCU\Software writes go to the package's private copy, which only Olympus sees; edits to existing
+  files, new files in existing folders, the profile folder and user environment variables reach the real locations.
+  Turning virtualization off needs the restricted capability `unvirtualizedResources`, which the Store denied in
+  2026-12 (10.6.3); measurements per manifest variant: branch msix-virt-test, .github/workflows/msix-virt.yml.
 -->
 <Package
    xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
    xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
    xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
-   xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
-   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-   IgnorableNamespaces="desktop6">
+   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">
   <Identity Name="${identityName}"
     ProcessorArchitecture="${arch}"
     Publisher="${publisher}"
@@ -24,8 +23,6 @@
     <PublisherDisplayName>${publisherDisplayName}</PublisherDisplayName>
     <Description>${description}</Description>
     <Logo>${logo}</Logo>
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
-    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
   </Properties>
   <Resources>
     ${resourceLanguages}
