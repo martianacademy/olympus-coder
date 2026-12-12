@@ -20,6 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         variant: [current, default, flexible]
+        # plain = Invoke-CommandInDesktopPackage as is (only the probe itself is surely in the package);
+        # prevent = -PreventBreakaway, so every child the probe starts stays in the package too.
+        launch: [plain, prevent]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,7 +98,11 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'probe.json'
           $probe = (Resolve-Path 'scripts\msix-virt\probe.ps1').Path
           $probeArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$probe`" -Out `"$out`" -Tgz `"$env:TGZ`" -Node `"$env:NODE_EXE`" -NpmCli `"$env:NPM_CLI`""
-          Invoke-CommandInDesktopPackage -PackageFamilyName $env:PFN -AppId $env:APP_ID -Command 'powershell.exe' -Args $probeArgs
+          if ('${{ matrix.launch }}' -eq 'prevent') {
+            Invoke-CommandInDesktopPackage -PackageFamilyName $env:PFN -AppId $env:APP_ID -Command 'powershell.exe' -Args $probeArgs -PreventBreakaway
+          } else {
+            Invoke-CommandInDesktopPackage -PackageFamilyName $env:PFN -AppId $env:APP_ID -Command 'powershell.exe' -Args $probeArgs
+          }
           for ($i = 0; $i -lt 120 -and -not (Test-Path $out); $i++) { Start-Sleep -Seconds 1 }
           if (-not (Test-Path $out)) { throw 'probe did not write its results within 120 s' }
           Start-Sleep -Seconds 1
@@ -105,12 +112,30 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item (Join-Path $env:RUNNER_TEMP 'probe.json') out\probe.json
-          & .\scripts\msix-virt\check.ps1 -Variant '${{ matrix.variant }}' -Probe out\probe.json -Pfn $env:PFN -Out out\check.json
+          if (Test-Path (Join-Path $env:RUNNER_TEMP 'probe.json.child-sp.txt')) { Copy-Item (Join-Path $env:RUNNER_TEMP 'probe.json.child-sp.txt') out\ }
+          & .\scripts\msix-virt\check.ps1 -Variant '${{ matrix.variant }} / ${{ matrix.launch }}' -Probe out\probe.json -Pfn $env:PFN -Out out\check.json
+      - name: Store-style launch (shell:AppsFolder), which app processes carry the package identity
+        if: matrix.launch == 'plain'
+        continue-on-error: true
+        shell: powershell
+        run: |
+          Start-Process "shell:AppsFolder\$($env:PFN)!$($env:APP_ID)"
+          Start-Sleep -Seconds 25
+          $lines = @()
+          $all = @(Get-CimInstance Win32_Process -Filter "Name='Olympus Coder.exe'")
+          $lines += "Olympus Coder.exe processes: $($all.Count)"
+          foreach ($pr in $all) { $c = "$($pr.CommandLine)"; $lines += "  pid $($pr.ProcessId) parent $($pr.ParentProcessId) $($c.Substring(0, [Math]::Min(150, $c.Length)))" }
+          $rows = @(tasklist /apps /fo csv /nh | Select-String 'Olympus Coder.exe')
+          $lines += "tasklist /apps rows: $($rows.Count)"
+          foreach ($row in $rows) { $lines += "  $row" }
+          $lines | Tee-Object -FilePath out\store-launch.txt | Out-Host
+          taskkill /F /T /IM "Olympus Coder.exe" | Out-Null
       - name: Packaged-app smoke test inside the package
+        if: matrix.launch == 'plain'
         continue-on-error: true
         run: node scripts/smoke-packaged.mjs --bin "${{ env.APP_BIN }}" --msix "${{ env.MSIX_APP }}" --out out --label msix-${{ matrix.variant }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: msix-virt-${{ matrix.variant }}
+          name: msix-virt-${{ matrix.variant }}-${{ matrix.launch }}
           path: out

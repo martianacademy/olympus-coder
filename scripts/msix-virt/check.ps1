@@ -26,21 +26,27 @@ Row 'new file %APPDATA%\oc-virt-test\new.txt' $p.appdata_new (Test-Path -Literal
 Row 'new file %LOCALAPPDATA%\oc-virt-test\new.txt' $p.localappdata_new (Test-Path -LiteralPath "$local\oc-virt-test\new.txt") (Exists "$cache\Local\oc-virt-test\new.txt")
 $existing = (Get-Content -LiteralPath "$roaming\oc-virt-existing\cfg.txt" -ErrorAction SilentlyContinue) -join '|'
 Row "edit of an existing %APPDATA% file (outside now reads: $existing)" $p.appdata_existing_edit ($existing -like '*inside*') (Exists "$cache\Roaming\oc-virt-existing\cfg.txt")
+Row 'new file in an existing %APPDATA% folder' $p.appdata_existing_dir_new_file (Test-Path -LiteralPath "$roaming\oc-virt-existing\new-in-existing.txt") (Exists "$cache\Roaming\oc-virt-existing\new-in-existing.txt")
 Row 'new file %USERPROFILE%\.oc-virt-test\new.txt' $p.profile_new (Test-Path -LiteralPath "$env:USERPROFILE\.oc-virt-test\new.txt") '-'
 $hk = $null; try { $hk = (Get-ItemProperty -Path 'HKCU:\Software\OcVirtTest' -Name 'Value' -ErrorAction Stop).Value } catch { }
 Row 'HKCU\Software\OcVirtTest' $p.hkcu_software ($hk -eq 'inside') '-'
 $envValue = [Environment]::GetEnvironmentVariable('OC_VIRT_TEST', 'User')
 Row 'user environment variable OC_VIRT_TEST (HKCU\Environment)' $p.hkcu_environment ($envValue -eq 'inside') '-'
-$shim = "$roaming\npm\oc-virt-hello.cmd"
-$ran = ''
-if (Test-Path -LiteralPath $shim) { $ran = (& cmd.exe /c "`"$shim`"" 2>&1 | Out-String).Trim() }
-Row "npm install -g: %APPDATA%\npm\oc-virt-hello.cmd runs from a normal shell (output: $ran)" $p.npm_install_global ($ran -like '*OC_VIRT_HELLO_OK*') (Exists "$cache\Roaming\npm\oc-virt-hello.cmd")
-Row 'grandchild process file %APPDATA%\oc-virt-test\child.txt' $p.grandchild_process (Test-Path -LiteralPath "$roaming\oc-virt-test\child.txt") (Exists "$cache\Roaming\oc-virt-test\child.txt")
+function Shim([string] $dir) {
+  $shim = "$dir\oc-virt-hello.cmd"
+  if (Test-Path -LiteralPath $shim) { (& cmd.exe /c "`"$shim`"" 2>&1 | Out-String).Trim() } else { '' }
+}
+$ran = Shim "$roaming\npm"
+Row "npm install -g --prefix %APPDATA%\npm (folder existed before: $($p.npm_dir_existed_before)), shim run from a normal shell: $ran" $p.npm_global_appdata_npm ($ran -like '*OC_VIRT_HELLO_OK*') (Exists "$cache\Roaming\npm\oc-virt-hello.cmd")
+$ran2 = Shim "$roaming\oc-npm-fresh"
+Row "npm install -g --prefix %APPDATA%\oc-npm-fresh (new folder), shim run from a normal shell: $ran2" $p.npm_global_fresh_prefix ($ran2 -like '*OC_VIRT_HELLO_OK*') (Exists "$cache\Roaming\oc-npm-fresh\oc-virt-hello.cmd")
+Row 'grandchild cmd via call operator (CreateProcess): %APPDATA%\oc-virt-test\child-call.txt' $p.grandchild_call (Test-Path -LiteralPath "$roaming\oc-virt-test\child-call.txt") (Exists "$cache\Roaming\oc-virt-test\child-call.txt")
+Row 'grandchild cmd via Start-Process (ShellExecute): %APPDATA%\oc-virt-test\child-sp.txt' $p.grandchild_start_process (Test-Path -LiteralPath "$roaming\oc-virt-test\child-sp.txt") (Exists "$cache\Roaming\oc-virt-test\child-sp.txt")
 
-$md = @("### MSIX virtualization: $Variant", '', "Probe identity: ``$($p.identity)``", '', '| write (done inside the package) | inside result | visible to a normal shell | copy in package LocalCache |', '|---|---|---|---|')
+$md = @("### MSIX virtualization: $Variant", '', "Probe identity: ``$($p.identity)``; child via call operator: ``$($p.child_identity_call)``; child via Start-Process: ``$($p.child_identity_start_process)``", '', '| write (done inside the package) | inside result | visible to a normal shell | copy in package LocalCache |', '|---|---|---|---|')
 foreach ($row in $rows) { $md += "| $($row.what) | $($row.inside) | $(if ($row.visibleOutside) { 'YES' } else { 'no' }) | $($row.redirectedCopy) |" }
 $md += ''
-$md += "Inside view: sees own %APPDATA% file = $($p.inside_sees_appdata_new), sees npm shim = $($p.inside_sees_npm_shim), env = $($p.inside_sees_env), existing file = $($p.inside_existing_content)"
+$md += "Inside view: sees own %APPDATA% file = $($p.inside_sees_appdata_new), sees npm shim = $($p.inside_sees_npm_shim), sees fresh npm shim = $($p.inside_sees_fresh_npm_shim), env = $($p.inside_sees_env), existing file = $($p.inside_existing_content)"
 $text = $md -join "`n"
 Write-Host $text
 if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $text }
