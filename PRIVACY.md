@@ -1,6 +1,7 @@
 # Privacy Policy
 
 **Effective date:** November 25, 2026  
+**Last updated:** December 12, 2026  
 **Project:** Olympus Coder (`martianacademy/olympus-coder`)
 
 Olympus Coder is a local-first, open-source desktop and headless workspace for Agent Client Protocol (ACP) coding agents. We do not require an account, and we do not collect analytics, usage telemetry, or advertising data.
@@ -20,13 +21,15 @@ Olympus Coder includes **zero telemetry, zero analytics SDKs, and zero third-par
 
 ## 3. External Network Connections
 
-Olympus Coder only makes outbound network requests for features you explicitly use:
+Olympus Coder makes outbound network requests only for the following:
 
 - **Coding agents & AI providers:** When you run an ACP agent (such as Claude Code, Codex, Antigravity, Gemini CLI, Qwen Code, OpenCode, OpenRouter, or custom providers), your prompts and the project context you share are sent directly from your machine to that provider under their own privacy policy and terms. Local models (such as Ollama) stay entirely on your machine.
 - **Voice transcription (optional):** The default engine uses your operating system's built-in dictation. Local `whisper.cpp` runs offline on your machine. Audio is only sent externally if you explicitly choose OpenRouter or a custom transcription server in **Settings → Voice**.
 - **Remote phone / browser access (optional):** Same-Wi-Fi LAN mode stays on your local network. If you explicitly turn on the Cloudflare Relay (`olympus-relay.olympus-relay.workers.dev`, or your own self-hosted relay), all traffic between your host and your phone/browser is **end-to-end encrypted with AES-256-GCM**. The relay only forwards encrypted frames and stores room-routing metadata needed to pair devices; it cannot decrypt your chats, files, or terminal sessions. Cloudflare applies per-IP rate limiting to prevent abuse.
 - **Claude Agent SDK download (Claude Code only):** The installers do not include Anthropic's proprietary Claude Agent SDK. The first time you start Claude Code, Olympus Coder downloads the exact `@anthropic-ai/claude-agent-sdk` version its open-source adapter needs from the public npm registry (`registry.npmjs.org`). It verifies the package's sha512 checksum and keeps it in the app's data folder. Nothing about you or your projects is sent.
-- **Update checks & ACP registry:** Unless you set **Settings → General → Updates** to **Off**, Olympus Coder performs unauthenticated `GET` requests to GitHub Releases (`api.github.com/repos/martianacademy/olympus-coder/releases/latest`) to check for new versions. Searching or installing agents from the ACP Registry fetches public registry metadata and verified release artifacts.
+- **Update checks & ACP registry:** Unless you set **Settings → General → Updates** to **Off**, Olympus Coder performs unauthenticated `GET` requests to GitHub Releases (`api.github.com/repos/martianacademy/olympus-coder/releases/latest`) to check for new versions. A copy installed from the Microsoft Store never makes this request: the Store updates it. Searching or installing agents from the ACP Registry fetches public registry metadata and verified release artifacts.
+- **Model list:** at most once every 7 days, Olympus Coder downloads the public model registry from `models.dev` (`https://models.dev/api.json`) with an unauthenticated `GET`, to show model tags and context sizes in the model pickers. Nothing about you or your projects is sent.
+- **Plan limits:** for the agents you are logged in to, Olympus Coder reads your plan usage every few minutes to show your limits in the app. It asks the agent itself; for OpenCode it makes read-only requests to the providers OpenCode is logged in to (OpenRouter, GitHub Copilot, OpenCode), with the login OpenCode saved. The numbers are not sent to us or anyone else.
 
 ## 4. Olympus Coder Browser (Chrome extension)
 

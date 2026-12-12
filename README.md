@@ -219,14 +219,16 @@ OLYMPUS_TEST_HIDDEN=1 npx electron . --user-data-dir=/tmp/olympus-e2e --remote-d
 
 ## Code signing policy
 
-- **Status:** macOS builds are ad-hoc signed. Windows installers are not code-signed yet. We are applying for the open-source program of SignPath Foundation (not approved yet). If approved, Windows releases will carry: *Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).*
-- **What gets signed:** only Windows installers built by GitHub Actions ([`build.yml`](.github/workflows/build.yml)) from a tagged commit of this public repository, after the packaged-app smoke test ([`smoke.yml`](.github/workflows/smoke.yml)) passes. Binaries built anywhere else are never signed.
+- **Status:** macOS builds are ad-hoc signed. The Windows installers on GitHub Releases are not code-signed. The [Microsoft Store](https://apps.microsoft.com/detail/9PJ33719DWDF) copy is signed by the Microsoft Store when it is published. SignPath Foundation's free program for open-source projects turned down our application in November 2026: it asks for wider public adoption first, so we will apply again later. If it is approved, Windows releases will carry: *Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).*
+- **What we will sign:** only Windows installers built by GitHub Actions ([`build.yml`](.github/workflows/build.yml)) from a tagged commit of this public repository, after the packaged-app smoke test ([`smoke.yml`](.github/workflows/smoke.yml)) passes. Binaries built anywhere else are never signed.
 - **Open-source contents only:** installers ship only open-source components. Anthropic's proprietary Claude Agent SDK is not included. Olympus Coder downloads it from the public npm registry, and verifies its sha512 checksum, the first time you start Claude Code.
 - **Team roles:**
   - Committers and reviewers: [Martian Academy](https://github.com/martianacademy) (maintainer). Outside contributions arrive as pull requests and are reviewed by a maintainer before merge.
   - Approvers: [Martian Academy](https://github.com/martianacademy) approves every signing request.
-- **Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The only automatic requests are:
-  - the update check against GitHub Releases, which can be turned off in **Settings → General → Updates**;
+- **Privacy:** this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. There is no analytics or telemetry. The only automatic requests are:
+  - the update check against GitHub Releases, which can be turned off in **Settings → General → Updates** (the Microsoft Store copy never makes it: the Store updates it);
+  - the public model list from `models.dev` (model tags and context sizes for the model pickers), at most once every 7 days;
+  - plan-limit reads for the agents you are logged in to, every few minutes: through the agent itself, or for OpenCode as read-only requests to the providers it is logged in to, with its saved login;
   - the one-time Claude Agent SDK download, made when you choose Claude Code.
 
   Details: [PRIVACY.md](PRIVACY.md).
