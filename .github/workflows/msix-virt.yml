@@ -131,8 +131,10 @@ jobs:
           $lines | Tee-Object -FilePath out\store-launch.txt | Out-Host
           taskkill /F /T /IM "Olympus Coder.exe" | Out-Null
       - name: Packaged-app smoke test inside the package
-        if: matrix.launch == 'plain'
         continue-on-error: true
+        env:
+          # prevent: the app and everything it starts stay in the package, as with a Store launch (see the step above).
+          OLY_MSIX_PREVENT_BREAKAWAY: ${{ matrix.launch == 'prevent' && '1' || '' }}
         run: node scripts/smoke-packaged.mjs --bin "${{ env.APP_BIN }}" --msix "${{ env.MSIX_APP }}" --out out --label msix-${{ matrix.variant }}
       - uses: actions/upload-artifact@v4
         if: always()

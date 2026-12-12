@@ -150,7 +150,7 @@ async function launch(tag, { settings, projects, threads, files, args = [] }) {
     // Start it inside its package, the way Windows starts a Store app; the PowerShell launcher exits at once.
     const logFile = join(root, 'electron.log');
     const args = `--remote-debugging-port=${port} "--user-data-dir=${ud}" --enable-logging=file "--log-file=${logFile}" ${extra.join(' ')}`.trim();
-    const ps = `Invoke-CommandInDesktopPackage -PackageFamilyName '${MSIX_PFN}' -AppId '${MSIX_APP}' -Command '${BIN.replace(/'/g, "''")}' -Args '${args.replace(/'/g, "''")}'`;
+    const ps = `Invoke-CommandInDesktopPackage -PackageFamilyName '${MSIX_PFN}' -AppId '${MSIX_APP}' -Command '${BIN.replace(/'/g, "''")}' -Args '${args.replace(/'/g, "''")}'${process.env.OLY_MSIX_PREVENT_BREAKAWAY === '1' ? ' -PreventBreakaway' : ''}`;
     log.push(`launch: ${ps}\n`);
     try {
       log.push(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { env, encoding: 'utf8', timeout: 60_000 }));
