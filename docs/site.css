@@ -233,6 +233,8 @@ code { font-family: var(--mono); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .ph-badge { display: inline-flex; align-items: center; height: 46px; }
 .ph-badge img { height: 46px; width: auto; border-radius: 9px; }
+.store-badge { display: inline-flex; align-items: center; height: 46px; }
+.store-badge img { height: 46px; width: auto; }
 
 /* Install card */
 .install-card {

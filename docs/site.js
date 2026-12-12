@@ -6,6 +6,7 @@
   const initialTheme = saved || (prefersDark ? 'dark' : 'light');
 
   const phImg = document.getElementById('ph-badge-img');
+  const msImg = document.getElementById('ms-badge-img');
   const themeBtn = document.getElementById('theme-toggle');
   const shotImg = document.getElementById('showcase-img');
   const shotCaption = document.getElementById('showcase-caption');
@@ -20,6 +21,7 @@
       const base = phImg.dataset.baseSrc;
       phImg.src = `${base}&theme=${theme === 'dark' ? 'dark' : 'light'}`;
     }
+    if (msImg) msImg.src = theme === 'dark' ? msImg.dataset.darkSrc : msImg.dataset.lightSrc;
   }
 
   applyTheme(initialTheme);
@@ -78,6 +80,10 @@
     win: {
       code: 'iwr https://github.com/martianacademy/olympus-coder/releases/latest/download/Olympus.Coder.Setup.0.3.13.exe -OutFile OlympusCoderSetup.exe\n.\\OlympusCoderSetup.exe',
       note: 'Windows 10/11 x64 (PowerShell). Not code-signed yet: on the SmartScreen prompt choose "More info" → "Run anyway".',
+    },
+    store: {
+      code: 'winget install 9PJ33719DWDF --source msstore',
+      note: 'Windows 10/11 · Microsoft Store version: installs without the SmartScreen prompt and updates through the Store. Or open apps.microsoft.com/detail/9PJ33719DWDF.',
     },
     linux: {
       code: 'curl -LO https://github.com/martianacademy/olympus-coder/releases/latest/download/olympus-coder_0.3.13_amd64.deb\nsudo apt install ./olympus-coder_0.3.13_amd64.deb',
