@@ -4,9 +4,9 @@
 //   2. onboarded + one project → main UI renders, a real terminal (node-pty) runs a command
 // Usage: node smoke.mjs --bin <app executable> --out <dir> [-- extra electron args]
 // Microsoft Store package (Windows): add --msix <PackageFamilyName>!<AppId>. The app is then started INSIDE its
-// package (Invoke-CommandInDesktopPackage, so it has package identity like a Store install) instead of as a child
-// process, its liveness is read over CDP, and extra checks run: the Store update line, package identity and
-// unvirtualized %APPDATA% writes from the app's own terminal.
+// package (Invoke-CommandInDesktopPackage -PreventBreakaway, so it and everything it starts carry the package identity,
+// as with a Store launch) instead of as a child process, its liveness is read over CDP, and extra checks run: the
+// Store update line, package identity, and the identity and writes of the app's own terminal.
 // Needs Node 22+ (global WebSocket/fetch). No npm deps.
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -150,7 +150,7 @@ async function launch(tag, { settings, projects, threads, files, args = [] }) {
     // Start it inside its package, the way Windows starts a Store app; the PowerShell launcher exits at once.
     const logFile = join(root, 'electron.log');
     const args = `--remote-debugging-port=${port} "--user-data-dir=${ud}" --enable-logging=file "--log-file=${logFile}" ${extra.join(' ')}`.trim();
-    const ps = `Invoke-CommandInDesktopPackage -PackageFamilyName '${MSIX_PFN}' -AppId '${MSIX_APP}' -Command '${BIN.replace(/'/g, "''")}' -Args '${args.replace(/'/g, "''")}'`;
+    const ps = `Invoke-CommandInDesktopPackage -PackageFamilyName '${MSIX_PFN}' -AppId '${MSIX_APP}' -Command '${BIN.replace(/'/g, "''")}' -Args '${args.replace(/'/g, "''")}' -PreventBreakaway`;
     log.push(`launch: ${ps}\n`);
     try {
       log.push(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { env, encoding: 'utf8', timeout: 60_000 }));
@@ -264,7 +264,10 @@ try {
 async function msixTerminalChecks(page, ptyId) {
   const probe = `oly-msix-probe-${process.pid}-${Date.now()}.txt`;
   const real = join(process.env.APPDATA || '', probe);
-  rmSync(real, { force: true });
+  const realProfile = join(process.env.USERPROFILE || '', probe);
+  // Where Windows' default write virtualization puts a new %APPDATA% file written from inside the package.
+  const privateCopy = join(process.env.LOCALAPPDATA || '', 'Packages', MSIX_PFN, 'LocalCache', 'Roaming', probe);
+  for (const f of [real, realProfile, privateCopy]) rmSync(f, { force: true });
   // Package identity straight from the Win32 API (GetCurrentPackageFamilyName): 0 = identity, 15700 =
   // APPMODEL_ERROR_NO_PACKAGE; any other code is printed so a broken probe can't pass for "no identity".
   const script = [
@@ -274,6 +277,7 @@ async function msixTerminalChecks(page, ptyId) {
     `if ($rc -eq 122) { $sb = New-Object System.Text.StringBuilder ([int]$len); $rc = [Oly.Pkg]::GetCurrentPackageFamilyName([ref]$len, $sb) }`,
     `if ($rc -eq 0) { 'OLY_PK' + 'G_' + $sb.ToString() + '_END' } else { 'OLY_PK' + 'G_NONE' + $rc + '_END' }`,
     `Set-Content -LiteralPath (Join-Path ([Environment]::GetFolderPath('ApplicationData')) '${probe}') -Value ok`,
+    `Set-Content -LiteralPath (Join-Path $env:USERPROFILE '${probe}') -Value ok`,
     `'OLY_WR' + 'OTE_END'`,
   ].join('\n');
   // -EncodedCommand (UTF-16LE base64): no quoting or `$` expansion by whatever shell the terminal runs.
@@ -285,13 +289,17 @@ async function msixTerminalChecks(page, ptyId) {
     const b = await page.evaluate(`window.desk.invoke('pty.buffer', ${JSON.stringify(ptyId)})`);
     buf = (b?.data || '').replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').replace(/\r?\n/g, '\n');
   }
-  // Measured on windows-latest (2026-11-27): the terminal's shell has NO package identity (15700), because
-  // node-pty/ConPTY starts it outside the package, while the app's own processes do (tasklist below). Logged only.
+  // In a Store launch the terminal's shell carries the package identity like every other process of the app (measured
+  // 2026-12-12; a launch without -PreventBreakaway drops it for every child, which once looked like "ConPTY starts
+  // shells outside the package"). So Windows' write virtualization applies to what the user runs there.
   const pfn = /OLY_PKG_([A-Za-z0-9._-]+?)_END/.exec(buf)?.[1];
-  console.log(`INFO  terminal shell package identity: ${pfn ?? JSON.stringify(buf.trim().slice(-200))}`);
   const wrote = /OLY_WROTE_END/.test(buf);
-  check('MSIX: a new %APPDATA% file written from the app\'s terminal is visible to the user\'s own shell', wrote && existsSync(real), wrote ? real : 'the probe command did not finish');
-  rmSync(real, { force: true });
+  check('MSIX: the terminal\'s shell runs inside the package, as in a Store launch', pfn === MSIX_PFN, pfn ?? JSON.stringify(buf.trim().slice(-200)));
+  // Agent CLIs keep their sign-in and settings in the profile folder (~/.claude, ~/.codex...): it must stay shared.
+  check('MSIX: a file the terminal writes in the profile folder is visible to the user\'s own shell', wrote && existsSync(realProfile), wrote ? realProfile : 'the probe command did not finish');
+  // A new file at the %APPDATA% root: with default virtualization it lands in the package's private copy. Logged only.
+  console.log(`INFO  new %APPDATA% file from the terminal: ${existsSync(real) ? 'visible outside' : existsSync(privateCopy) ? `private copy (${privateCopy})` : 'not found'}`);
+  for (const f of [real, realProfile, privateCopy]) rmSync(f, { force: true });
   // The app itself must run inside its package (the way the Store starts it): Windows lists each packaged process
   // with its package full name, "<Name>_<Version>_<Arch>__<PublisherId>".
   let rows = [];
