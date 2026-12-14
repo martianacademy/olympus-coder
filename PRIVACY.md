@@ -1,10 +1,10 @@
 # Privacy Policy
 
 **Effective date:** November 25, 2026  
-**Last updated:** December 12, 2026  
+**Last updated:** December 14, 2026  
 **Project:** Olympus Coder (`martianacademy/olympus-coder`)
 
-Olympus Coder is a local-first, open-source desktop and headless workspace for Agent Client Protocol (ACP) coding agents. We do not require an account, and we do not collect analytics, usage telemetry, or advertising data.
+Olympus Coder is a local-first, open-source desktop and headless workspace for Agent Client Protocol (ACP) coding agents. We do not require an account, and the app does not collect analytics, usage telemetry, or advertising data.
 
 ## 1. Data Stored on Your Device
 
@@ -43,11 +43,15 @@ The optional Chrome extension lets the coding agents you run in Olympus Coder se
 - **Your control:** agent tabs are grouped as **Olympus Coder**, an orange border and a status pill show while an agent works, and **Stop** on the page (or `Alt+Shift+S`) halts it at once. Removing the extension removes all of this.
 - **Not sold, not shared:** data handled by the extension is never sold, never used for advertising or credit decisions, and never transferred to anyone except the AI provider you chose, as described above.
 
-## 5. Deleting Your Data
+## 5. Website (olympuscoder.com)
+
+The website counts page views with Cloudflare Web Analytics. It sets no cookies, uses no local storage and does not fingerprint visitors. Cloudflare sees the page address, the referring site, browser and operating system, country, and page load timings, and we see only totals. The app itself never loads this script.
+
+## 6. Deleting Your Data
 
 Because Olympus Coder does not maintain user accounts or cloud databases of your workspaces, you have full control over your data at all times. You can delete all local data by removing `~/.olympus` and the Olympus Coder application data directory on your machine.
 
-## 6. Security & Contact
+## 7. Security & Contact
 
 - Security reports: Please use [GitHub Private Vulnerability Reporting](https://github.com/martianacademy/olympus-coder/security/advisories/new).
 - Privacy questions: email [support@olympuscoder.com](mailto:support@olympuscoder.com), or open an issue on [github.com/martianacademy/olympus-coder](https://github.com/martianacademy/olympus-coder/issues).
