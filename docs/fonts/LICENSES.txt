@@ -1,0 +1,4 @@
+Fonts used by olympuscoder.com. All under the SIL Open Font License 1.1.
+
+- Instrument Serif (Regular, Italic): Copyright 2022 The Instrument Serif Project Authors. Full license: OFL-InstrumentSerif.txt
+- Inter (variable): Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter). SIL OFL 1.1: https://openfontlicense.org

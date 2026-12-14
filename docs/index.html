@@ -1,306 +1,542 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Olympus Coder — Open-Source Desktop &amp; VPS Workbench for 18+ AI Coding Agents</title>
-  <meta name="description" content="One open-source native workspace for Claude Code, Codex, Antigravity, Gemini CLI, Qwen Code, OpenCode, Ollama and 18+ ACP coding agents — with shared ~/.olympus memory, built-in IDE workbench, and E2EE phone &amp; VPS access." />
-  <meta property="og:type" content="website" />
-  <meta property="og:title" content="Olympus Coder — One Workspace for Every ACP Coding Agent" />
-  <meta property="og:description" content="Switch agents mid-chat with shared ~/.olympus memory, parallel sub-sessions, CodeMirror 6 workbench, and E2EE phone &amp; Linux VPS access. Apache-2.0." />
+  <title>Olympus Coder: one app for Claude Code, Codex, Gemini CLI and more</title>
+  <meta name="description" content="Free, open-source desktop app that runs Claude Code, Codex, Gemini CLI, Antigravity, Qwen Code, OpenCode and Ollama side by side, with one shared memory, parallel sub-sessions and phone access. macOS, Windows, Linux." />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="theme-color" content="#0a0a0b" />
   <link rel="canonical" href="https://olympuscoder.com/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Olympus Coder" />
+  <meta property="og:title" content="Olympus Coder: every coding agent, one app" />
+  <meta property="og:description" content="Run Claude Code, Codex, Gemini CLI, Antigravity and other coding agents side by side, with one shared memory. Free and open source." />
   <meta property="og:url" content="https://olympuscoder.com/" />
-  <meta property="og:image" content="https://olympuscoder.com/screenshots/hero-code-mode.png" />
+  <meta property="og:image" content="https://olympuscoder.com/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Olympus Coder: every coding agent, one app" />
   <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Olympus Coder: every coding agent, one app" />
+  <meta name="twitter:description" content="Run Claude Code, Codex, Gemini CLI, Antigravity and other coding agents side by side, with one shared memory. Free and open source." />
+  <meta name="twitter:image" content="https://olympuscoder.com/og-image.png" />
+  <script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "SoftwareApplication",
+   "name": "Olympus Coder",
+   "url": "https://olympuscoder.com/",
+   "description": "Free, open-source desktop app that runs Claude Code, Codex, Gemini CLI, Antigravity, Qwen Code, OpenCode, Ollama and other AI coding agents in one window, with one shared memory, parallel sub-sessions and phone access.",
+   "applicationCategory": "DeveloperApplication",
+   "operatingSystem": "macOS, Windows, Linux",
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+   },
+   "license": "https://www.apache.org/licenses/LICENSE-2.0",
+   "downloadUrl": "https://github.com/martianacademy/olympus-coder/releases/latest",
+   "image": "https://olympuscoder.com/og-image.png",
+   "screenshot": "https://olympuscoder.com/screenshots/app-subsessions.png",
+   "publisher": {
+    "@id": "https://olympuscoder.com/#org"
+   },
+   "sameAs": [
+    "https://github.com/martianacademy/olympus-coder",
+    "https://apps.microsoft.com/detail/9PJ33719DWDF",
+    "https://www.producthunt.com/products/olympus-coder"
+   ]
+  },
+  {
+   "@type": "Organization",
+   "@id": "https://olympuscoder.com/#org",
+   "name": "MarsNext",
+   "url": "https://marsnext.in",
+   "email": "support@olympuscoder.com"
+  },
+  {
+   "@type": "WebSite",
+   "name": "Olympus Coder",
+   "url": "https://olympuscoder.com/"
+  },
+  {
+   "@type": "FAQPage",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "What is Olympus Coder?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Olympus Coder is a free, open-source desktop app for macOS, Windows and Linux that runs AI coding agents such as Claude Code, OpenAI Codex, Gemini CLI, Google Antigravity, Qwen Code, OpenCode and Ollama in one window. The agents share one project memory, can work in parallel as sub-sessions, and you can follow them from your phone."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Is Olympus Coder free?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. It is free and open source under the Apache-2.0 license, with no account and no paid plan. Each agent runs on its own login or plan, such as a Claude subscription, a ChatGPT plan or a Google account, or on local models through Ollama."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Do I need an API key?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Not for Olympus itself. Each coding CLI signs in its own way, and many use the subscription you already have. Local models through Ollama need no key at all."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Which platforms does it run on?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "macOS (Apple Silicon and Intel), Windows 10 and 11 (also from the Microsoft Store) and Linux (.deb and AppImage). A headless server runs on a Linux VPS or a remote Mac and opens in any browser."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "How is it different from running each CLI in a terminal?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "You get one window for all of them. You can switch agents in the middle of a chat without losing context, run several agents at once and watch them in the Tasks panel, and use the built-in terminal, editor and Git panel. You can also check in from your phone."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "What is the Agent Client Protocol (ACP)?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "ACP is an open protocol that lets an app talk to any coding agent in the same way. Olympus Coder is an ACP client, so new ACP agents work without special code."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Where does my code go?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Only to the AI provider of the agent you choose, the same as when you run that CLI yourself. Olympus has no server of its own. Chats and memory stay in ~/.olympus on your machine, and the phone relay is end-to-end encrypted and off until you turn it on."
+     }
+    }
+   ]
+  }
+ ]
+}
+  </script>
   <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="stylesheet" href="site.css" />
-  <link rel="stylesheet" href="sections.css" />
+  <link rel="apple-touch-icon" href="icon.png" />
+  <link rel="preload" href="fonts/InstrumentSerif-Regular.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="fonts/Inter-Variable.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="style.css" />
+  <script>document.documentElement.classList.replace('no-js', 'js');</script>
 </head>
 <body>
   <header class="nav">
     <div class="wrap nav-inner">
-      <a class="brand" href="#top">
-        <img src="icon.png" alt="Olympus Coder logo" />
+      <a class="brand" href="#top" aria-label="Olympus Coder home">
+        <img src="logos/olympus.svg" alt="" width="22" height="18" />
         <span>Olympus Coder</span>
-        <span class="ver">v0.3.13</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a href="#features">Features</a>
-        <a href="#agents">18+ Agents</a>
-        <a href="#vps">VPS &amp; Phone</a>
-        <a href="https://github.com/martianacademy/olympus-coder/releases/latest" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="#memory">Memory</a>
+        <a href="#parallel">Sub-sessions</a>
+        <a href="#phone">Phone</a>
+        <a href="#agents">Agents</a>
+        <a href="#install">Install</a>
       </nav>
       <div class="nav-actions">
-        <a class="nav-star" href="https://github.com/martianacademy/olympus-coder" target="_blank" rel="noopener noreferrer" aria-label="Star Olympus Coder on GitHub">
-          <span class="star-icon" aria-hidden="true">★</span>
-          <span>GitHub</span>
-          <span class="star-count" data-gh-stars>—</span>
+        <a class="gh" href="https://github.com/martianacademy/olympus-coder" target="_blank" rel="noopener noreferrer" aria-label="Olympus Coder on GitHub">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+          <span class="gh-stars" data-gh-stars hidden></span>
         </a>
-        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle color theme">☾</button>
+        <a class="btn btn-sm btn-light" href="#install">Download</a>
       </div>
     </div>
   </header>
 
   <main id="top">
+    <!-- Hero -->
     <section class="hero">
-      <div class="wrap">
-        <div class="eyebrow">
-          <span class="dot" aria-hidden="true"></span>
-          <span>Apache-2.0 Open Source · Local-First · Zero Login Wall</span>
+      <div class="grid-lines" aria-hidden="true"></div>
+      <div class="wrap hero-copy">
+        <a class="pill" href="https://apps.microsoft.com/detail/9PJ33719DWDF" target="_blank" rel="noopener noreferrer">
+          <span class="pill-dot" aria-hidden="true"></span>
+          Now on the Microsoft Store
+          <span class="pill-arrow" aria-hidden="true">→</span>
+        </a>
+        <h1>Every coding agent.<br />One app.</h1>
+        <p class="lead">Run Claude Code, Codex, Gemini, Antigravity and a dozen more coding CLIs side by side. They share one memory, hand work to each other, and you can follow along from your phone.</p>
+        <div class="cta">
+          <a class="btn btn-light" data-download href="https://github.com/martianacademy/olympus-coder/releases/latest">
+            <svg class="os-ico" data-os-icon viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M16.37 12.6c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.77-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-2.99-.79-1.54.02-2.96.9-3.75 2.27-1.6 2.78-.41 6.89 1.15 9.14.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.77-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.39-.92-2.41-3.66zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.67-1.1 1.76-.96 2.8 1.02.08 2.06-.52 2.69-1.28z"/></svg>
+            <span data-download-label>Download for macOS</span>
+          </a>
+          <a class="btn btn-ghost" href="#install">Other platforms</a>
         </div>
-        <h1>One workspace for every ACP coding agent.</h1>
-        <p class="lead">
-          Switch mid-chat between Claude Code, Codex, Antigravity, Gemini CLI, Qwen Code, OpenCode, Ollama &amp; 18+ coding CLIs — sharing one <code>~/.olympus</code> memory, a built-in code workbench, and end-to-end encrypted phone &amp; VPS access.
-        </p>
+        <p class="meta">Free and open source · Apache-2.0 · macOS, Windows, Linux · Uses your own CLI logins</p>
+      </div>
 
-        <div class="cta-row">
-          <a class="btn primary" data-download href="https://github.com/martianacademy/olympus-coder/releases/latest/download/Olympus.Coder-0.3.13-arm64.dmg">
-            Download for macOS (v0.3.13)
-          </a>
-          <a class="btn" href="https://github.com/martianacademy/olympus-coder" target="_blank" rel="noopener noreferrer">
-            <span class="star-icon" aria-hidden="true">★</span>
-            <span>Star on GitHub</span>
-            <span class="star-count" data-gh-stars>—</span>
-          </a>
-          <a class="ph-badge" href="https://www.producthunt.com/products/olympus-coder?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-olympus-coder" target="_blank" rel="noopener noreferrer">
-            <img id="ph-badge-img" alt="Olympus Coder - Open-source desktop &amp; VPS workbench for 18+ AI coding agents | Product Hunt" width="250" height="54" data-base-src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1325960&amp;t=1795331946472" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1325960&amp;theme=light&amp;t=1795331946472" />
-          </a>
-          <a class="store-badge" href="https://apps.microsoft.com/detail/9PJ33719DWDF" target="_blank" rel="noopener noreferrer">
-            <img id="ms-badge-img" alt="Download Olympus Coder from the Microsoft Store" width="161" height="44" data-light-src="badges/ms-store-dark.svg" data-dark-src="badges/ms-store-light.svg" src="badges/ms-store-dark.svg" />
-          </a>
-        </div>
-
-        <p class="dl-alt" style="margin:-6px 0 18px;font-size:14px;opacity:.75;">Also for <a href="https://github.com/martianacademy/olympus-coder/releases/latest/download/Olympus.Coder.Setup.0.3.13.exe">Windows</a> / <a href="https://apps.microsoft.com/detail/9PJ33719DWDF">Microsoft Store</a> · <a href="https://github.com/martianacademy/olympus-coder/releases/latest/download/olympus-coder_0.3.13_amd64.deb">Linux .deb</a> / <a href="https://github.com/martianacademy/olympus-coder/releases/latest/download/Olympus.Coder-0.3.13.AppImage">AppImage</a> · <a href="https://github.com/martianacademy/olympus-coder/releases/latest/download/Olympus.Coder-0.3.13.dmg">Intel Mac</a> · <a href="https://github.com/martianacademy/olympus-coder/releases/latest">all downloads</a></p>
-
-        <div class="install-card" id="install">
-          <div class="install-tabs" role="tablist" aria-label="Install methods">
-            <button class="install-tab active" type="button" data-install="brew">Homebrew</button>
-            <button class="install-tab" type="button" data-install="win">Windows</button>
-            <button class="install-tab" type="button" data-install="store">Microsoft Store</button>
-            <button class="install-tab" type="button" data-install="linux">Linux desktop</button>
-            <button class="install-tab" type="button" data-install="vps">VPS Server (headless)</button>
-            <button class="install-tab" type="button" data-install="dmg">Direct DMG</button>
+      <!-- Desktop: a laptop that opens as you scroll (pure CSS 3D, driven by --p from main.js) -->
+      <div class="mac-stage" id="mac-stage">
+        <div class="mac-sticky">
+          <div class="mac-scene">
+            <div class="mac" id="mac">
+              <div class="mac-deck" aria-hidden="true">
+                <div class="mac-keys"></div>
+                <div class="mac-lip"><span></span></div>
+              </div>
+              <div class="mac-lid">
+                <div class="lid-front">
+                  <div class="mac-screen">
+                    <span class="mac-cam" aria-hidden="true"></span>
+                    <picture>
+                      <source srcset="screenshots/app-subsessions.webp" type="image/webp" />
+                      <img src="screenshots/app-subsessions.png" width="2480" height="1520" alt="Olympus Coder: Claude Code splits a billing page into three sub-sessions on Codex, Antigravity and OpenCode, shown live in the Tasks panel" />
+                    </picture>
+                    <span class="mac-glare" aria-hidden="true"></span>
+                  </div>
+                </div>
+                <div class="lid-back" aria-hidden="true"><img src="logos/olympus.svg" alt="" width="64" height="52" /></div>
+              </div>
+            </div>
+            <div class="mac-shadow" aria-hidden="true"></div>
           </div>
-          <div class="install-body">
+        </div>
+      </div>
+
+      <!-- Phone: static close-up -->
+      <div class="wrap hero-shot reveal">
+        <figure class="frame">
+          <span class="tick tl" aria-hidden="true"></span><span class="tick tr" aria-hidden="true"></span>
+          <span class="tick bl" aria-hidden="true"></span><span class="tick br" aria-hidden="true"></span>
+          <picture>
+            <source srcset="screenshots/app-subsessions.webp" type="image/webp" />
+            <img src="screenshots/app-subsessions.png" width="2480" height="1520" alt="Olympus Coder: Claude Code splits a billing page into three sub-sessions on Codex, Antigravity and OpenCode, shown live in the Tasks panel" />
+          </picture>
+        </figure>
+      </div>
+
+      <div class="wrap logo-strip reveal" aria-label="Works with">
+        <span class="strip-label">Works with</span>
+        <ul class="strip-logos">
+          <li><img src="logos/claudecode.svg" alt="" width="18" height="18" />Claude Code</li>
+          <li><img src="logos/codex.svg" alt="" width="18" height="18" />Codex</li>
+          <li><img src="logos/antigravity.svg" alt="" width="18" height="18" />Antigravity</li>
+          <li><img src="logos/geminicli.svg" alt="" width="18" height="18" />Gemini CLI</li>
+          <li><img src="logos/dark/opencode.svg" alt="" width="18" height="18" />OpenCode</li>
+          <li><img src="logos/qwen.svg" alt="" width="18" height="18" />Qwen Code</li>
+          <li><img src="logos/dark/githubcopilot.svg" alt="" width="18" height="18" />Copilot</li>
+          <li><img src="logos/dark/ollama.svg" alt="" width="18" height="18" />Ollama</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 01 Shared memory -->
+    <section class="chapter" id="memory">
+      <div class="wrap split">
+        <div class="copy reveal">
+          <span class="num">01 · Shared memory</span>
+          <h2>Switch agents mid-chat.<br />Nothing gets lost.</h2>
+          <p>Every agent reads and writes the same project memory and transcripts in <code>~/.olympus</code>. Start a task in Antigravity, finish it in Claude Code, ask Codex for a second look.</p>
+          <p class="muted">When one plan hits its limit, move the chat to another agent and keep going. No re-explaining.</p>
+        </div>
+
+        <div class="demo reveal" aria-hidden="true">
+          <div class="win">
+            <div class="win-bar">
+              <span class="agent-chip" data-cycle>
+                <img src="logos/antigravity.svg" alt="" width="14" height="14" />
+                <span>Antigravity</span>
+                <i class="live"></i>
+              </span>
+              <span class="win-title">Fix token refresh</span>
+            </div>
+            <div class="win-body">
+              <div class="msg user">Sign-in drops after an hour. Find out why.</div>
+              <div class="msg">
+                <div class="who"><img src="logos/antigravity.svg" alt="" width="14" height="14" />Antigravity</div>
+                <p>Found it. Two tabs refresh the token at the same time and the second one wins with a stale value. Logged it in <code>BUGS.md</code>.</p>
+              </div>
+              <div class="switch-line"><span>Switched to Claude Code</span></div>
+              <div class="msg">
+                <div class="who"><img src="logos/claudecode.svg" alt="" width="14" height="14" />Claude Code</div>
+                <p>Read <code>MEMORY.md</code> and the bug note. Adding a lock around the refresh in <code>auth/session.ts</code><span class="caret"></span></p>
+              </div>
+            </div>
+          </div>
+          <div class="tree">
+            <div class="tree-head">~/.olympus/memory/my-app</div>
+            <ul>
+              <li><span class="f">MEMORY.md</span><span class="by">every agent</span></li>
+              <li class="hot"><span class="f">BUGS.md</span><span class="by">updated</span></li>
+              <li><span class="f">auth-flow.md</span><span class="by">Codex</span></li>
+              <li><span class="f">threads/</span><span class="by">transcripts</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 Parallel sub-sessions -->
+    <section class="chapter" id="parallel">
+      <div class="wrap">
+        <div class="stack-head reveal">
+          <div>
+            <span class="num">02 · Sub-sessions</span>
+            <h2>Hand off the parts.<br />Watch them run.</h2>
+          </div>
+          <div class="copy">
+            <p>The main chat splits the work into sub-sessions, each on the agent and model you choose. They run at the same time, show up live in the Tasks panel, and report back to the chat that started them.</p>
+            <p class="muted">Every sub-session is a normal chat you can open, steer or stop. Give each one its own git worktree when they touch the same files.</p>
+          </div>
+        </div>
+        <div class="crop reveal">
+          <span class="tick tl" aria-hidden="true"></span><span class="tick tr" aria-hidden="true"></span>
+          <span class="tick bl" aria-hidden="true"></span><span class="tick br" aria-hidden="true"></span>
+          <div class="crop-img" data-tilt="x" role="img" aria-label="Claude Code starts three sub-sessions on Codex, Antigravity and OpenCode; the Tasks panel shows each one done with its result"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 Phone -->
+    <section class="chapter" id="phone">
+      <div class="wrap split">
+        <div class="copy reveal">
+          <span class="num">03 · Phone</span>
+          <h2>Keep working<br />away from the desk.</h2>
+          <p>Open Olympus on your phone over Wi-Fi, or from anywhere through an end-to-end encrypted relay. Pair once with a QR code, then reply, approve or start new tasks.</p>
+          <p class="muted">No desktop nearby? Run the headless server on a Linux box and connect the same way.</p>
+          <pre class="term"><span class="d">$</span> olympus-server serve --relay --project .
+<span class="ok">✓</span> relay online · end-to-end encrypted
+<span class="d">→</span> scan the QR code to pair</pre>
+        </div>
+        <div class="phone reveal">
+          <div class="iphone" data-tilt="phone">
+            <div class="ip-layers" aria-hidden="true"></div>
+            <span class="ip-btn ip-action" aria-hidden="true"></span>
+            <span class="ip-btn ip-volup" aria-hidden="true"></span>
+            <span class="ip-btn ip-voldown" aria-hidden="true"></span>
+            <span class="ip-btn ip-power" aria-hidden="true"></span>
+            <span class="ip-btn ip-camctl" aria-hidden="true"></span>
+            <div class="ip-front">
+              <div class="ip-screen">
+                <div class="ip-status" aria-hidden="true">
+                  <span>9:41</span>
+                  <span class="ip-icons">
+                    <svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx="1" fill="currentColor"/><rect x="5" y="5.5" width="3" height="6.5" rx="1" fill="currentColor"/><rect x="10" y="3" width="3" height="9" rx="1" fill="currentColor"/><rect x="15" y="0" width="3" height="12" rx="1" fill="currentColor"/></svg>
+                    <svg viewBox="0 0 16 12" width="15" height="11"><path fill="currentColor" d="M8 2.2c2.3 0 4.4.9 6 2.4l1.2-1.3A10.4 10.4 0 0 0 8 .4 10.4 10.4 0 0 0 .8 3.3L2 4.6a8.6 8.6 0 0 1 6-2.4Zm0 3.6c1.3 0 2.5.5 3.5 1.3l1.2-1.3A7 7 0 0 0 8 4a7 7 0 0 0-4.7 1.8l1.2 1.3c1-.8 2.2-1.3 3.5-1.3Zm0 3.6c.4 0 .8.1 1.1.4L8 11.2 6.9 9.8c.3-.3.7-.4 1.1-.4Z"/></svg>
+                    <svg viewBox="0 0 27 12" width="25" height="11"><rect x="0.5" y="0.5" width="22" height="11" rx="3.2" fill="none" stroke="currentColor" opacity=".45"/><rect x="2" y="2" width="16" height="8" rx="2" fill="currentColor"/><path d="M24.5 4v4a2 2 0 0 0 0-4Z" fill="currentColor" opacity=".45"/></svg>
+                  </span>
+                </div>
+                <picture>
+                  <source srcset="screenshots/phone-chat.webp" type="image/webp" />
+                  <img src="screenshots/phone-chat.png" width="585" height="1266" alt="Olympus Coder on a phone: a Claude Code chat with a finished typecheck" loading="lazy" />
+                </picture>
+                <span class="ip-island" aria-hidden="true"></span>
+                <span class="ip-glare" aria-hidden="true"></span>
+              </div>
+            </div>
+          </div>
+          <div class="ip-shadow" aria-hidden="true"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Spec grid -->
+    <section class="chapter" id="workbench">
+      <div class="wrap">
+        <div class="head reveal">
+          <span class="num">04 · Workbench</span>
+          <h2>The rest of the day, in the same window.</h2>
+        </div>
+        <div class="specs reveal">
+          <article>
+            <h3>Terminals</h3>
+            <p>Real terminals next to the chat. Saved commands come back after a restart.</p>
+            <code class="frag"><span class="d">$</span> npm run dev <span class="ok">· ready on :5173</span></code>
+          </article>
+          <article>
+            <h3>Code &amp; Git</h3>
+            <p>Editor, inline diffs, staging and a separate worktree per chat when you want one.</p>
+            <code class="frag"><span class="add">+38</span> <span class="del">−12</span> · 2 files changed</code>
+          </article>
+          <article>
+            <h3>Your browser</h3>
+            <p>With the Chrome extension, agents work in your real Chrome. One key stops them.</p>
+            <code class="frag"><kbd>⌥</kbd><kbd>⇧</kbd><kbd>S</kbd> stop</code>
+          </article>
+          <article>
+            <h3>Voice</h3>
+            <p>Dictate prompts. whisper.cpp runs on your machine, nothing leaves it.</p>
+            <code class="frag"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span> local</code>
+          </article>
+          <article>
+            <h3>Markup</h3>
+            <p>Draw on a screenshot or a video frame and send exactly what you mean.</p>
+            <code class="frag">arrow · pin · box · frame 00:14</code>
+          </article>
+          <article>
+            <h3>Schedules</h3>
+            <p>Run a prompt once at a time you pick, or on a daily or weekly schedule.</p>
+            <code class="frag">daily 09:00 · review open PRs</code>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Agents -->
+    <section class="chapter" id="agents">
+      <div class="wrap">
+        <div class="head reveal">
+          <span class="num">05 · Agents</span>
+          <h2>Bring the agents you already use.</h2>
+          <p>Olympus talks to each CLI through the Agent Client Protocol and uses that CLI's own login. No proxy and no extra subscription. Install and sign in from Settings.</p>
+        </div>
+        <ul class="agents reveal">
+          <li><img src="logos/claudecode.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Claude Code</span><span class="t">Anthropic</span></span><span class="b">built in</span></li>
+          <li><img src="logos/codex.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Codex</span><span class="t">OpenAI</span></span><span class="b">built in</span></li>
+          <li><img src="logos/antigravity.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Antigravity</span><span class="t">Google</span></span><span class="b">built in</span></li>
+          <li><img src="logos/olympus.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Olympus CLI</span><span class="t">Ollama, OpenRouter</span></span><span class="b">built in</span></li>
+          <li><img src="logos/geminicli.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Gemini CLI</span><span class="t">Google</span></span></li>
+          <li><img src="logos/qwen.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Qwen Code</span><span class="t">Alibaba</span></span></li>
+          <li><img src="logos/dark/opencode.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">OpenCode</span><span class="t">Open source</span></span></li>
+          <li><img src="logos/dark/githubcopilot.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">GitHub Copilot</span><span class="t">GitHub</span></span></li>
+          <li><img src="logos/dark/cursor.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Cursor</span><span class="t">Cursor CLI</span></span></li>
+          <li><img src="logos/kiro.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Kiro</span><span class="t">AWS</span></span></li>
+          <li><img src="logos/dark/kilocode.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Kilo</span><span class="t">Open source</span></span></li>
+          <li><img src="logos/dark/cline.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Cline</span><span class="t">Open source</span></span></li>
+          <li><img src="logos/iflow.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">iFlow CLI</span><span class="t">Hosted open models</span></span></li>
+          <li><img src="logos/codebuddy.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">CodeBuddy</span><span class="t">Tencent</span></span></li>
+          <li><img src="logos/dark/qoder.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Qoder</span><span class="t">Qoder CLI</span></span></li>
+          <li><img src="logos/mistral.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Mistral Vibe</span><span class="t">Mistral</span></span></li>
+          <li><img src="logos/dark/zai.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">ZCode</span><span class="t">Z.ai GLM</span></span></li>
+          <li><img src="logos/dark/goose.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Goose</span><span class="t">Open source</span></span></li>
+          <li><img src="logos/openhands.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">OpenHands</span><span class="t">Open source</span></span></li>
+          <li><img src="logos/dark/ollama.svg" alt="" width="22" height="22" loading="lazy" /><span><span class="n">Ollama</span><span class="t">Local models</span></span></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Privacy -->
+    <section class="chapter" id="private">
+      <div class="wrap">
+        <div class="head reveal">
+          <span class="num">06 · Private by default</span>
+          <h2>No account. Nothing to sign up for.</h2>
+        </div>
+        <div class="facts reveal">
+          <div>
+            <h3>Your logins stay with each CLI</h3>
+            <p>Each agent signs in with its own account. Olympus has no server of its own in between.</p>
+          </div>
+          <div>
+            <h3>Your work stays on your machine</h3>
+            <p>Chats, memory and settings live in <code>~/.olympus</code>. Secrets go to the OS keychain.</p>
+          </div>
+          <div>
+            <h3>No telemetry</h3>
+            <p>Every request the app makes without a click is listed in <a href="https://github.com/martianacademy/olympus-coder/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">PRIVACY.md</a>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="chapter" id="faq">
+      <div class="wrap faq-wrap">
+        <div class="head reveal">
+          <span class="num">07 · Questions</span>
+          <h2>Good to know.</h2>
+        </div>
+        <div class="faq reveal">
+          <details>
+            <summary>What is Olympus Coder?</summary>
+            <p>Olympus Coder is a free, open-source desktop app for macOS, Windows and Linux that runs AI coding agents such as Claude Code, OpenAI Codex, Gemini CLI, Google Antigravity, Qwen Code, OpenCode and Ollama in one window. The agents share one project memory, can work in parallel as sub-sessions, and you can follow them from your phone.</p>
+          </details>
+          <details>
+            <summary>Is Olympus Coder free?</summary>
+            <p>Yes. It is free and open source under the Apache-2.0 license, with no account and no paid plan. Each agent runs on its own login or plan, such as a Claude subscription, a ChatGPT plan or a Google account, or on local models through Ollama.</p>
+          </details>
+          <details>
+            <summary>Do I need an API key?</summary>
+            <p>Not for Olympus itself. Each coding CLI signs in its own way, and many use the subscription you already have. Local models through Ollama need no key at all.</p>
+          </details>
+          <details>
+            <summary>Which platforms does it run on?</summary>
+            <p>macOS (Apple Silicon and Intel), Windows 10 and 11 (also from the Microsoft Store) and Linux (.deb and AppImage). A headless server runs on a Linux VPS or a remote Mac and opens in any browser.</p>
+          </details>
+          <details>
+            <summary>How is it different from running each CLI in a terminal?</summary>
+            <p>You get one window for all of them. You can switch agents in the middle of a chat without losing context, run several agents at once and watch them in the Tasks panel, and use the built-in terminal, editor and Git panel. You can also check in from your phone.</p>
+          </details>
+          <details>
+            <summary>What is the Agent Client Protocol (ACP)?</summary>
+            <p>ACP is an open protocol that lets an app talk to any coding agent in the same way. Olympus Coder is an ACP client, so new ACP agents work without special code.</p>
+          </details>
+          <details>
+            <summary>Where does my code go?</summary>
+            <p>Only to the AI provider of the agent you choose, the same as when you run that CLI yourself. Olympus has no server of its own. Chats and memory stay in <code>~/.olympus</code> on your machine, and the phone relay is end-to-end encrypted and off until you turn it on.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install -->
+    <section class="chapter" id="install">
+      <div class="wrap install">
+        <div class="head reveal">
+          <span class="num">08 · Install</span>
+          <h2>Ready in a minute.</h2>
+          <p>Free, open source, and the same app on every platform.</p>
+        </div>
+        <div class="install-card reveal">
+          <div class="tabs" role="tablist" aria-label="Install method">
+            <button role="tab" type="button" data-install="brew" aria-selected="true">macOS</button>
+            <button role="tab" type="button" data-install="store" aria-selected="false">Windows</button>
+            <button role="tab" type="button" data-install="linux" aria-selected="false">Linux</button>
+            <button role="tab" type="button" data-install="server" aria-selected="false">Server</button>
+          </div>
+          <div class="code">
             <pre id="install-code">brew trust martianacademy/tap
 brew install --cask martianacademy/tap/olympus-coder</pre>
-            <button id="copy-install" class="copy-btn" type="button">Copy</button>
+            <button id="copy" class="copy-btn" type="button">Copy</button>
           </div>
-          <p id="install-note" class="install-note">macOS Apple Silicon · Official Homebrew tap (martianacademy/homebrew-tap).</p>
+          <p class="note" id="install-note">Homebrew, Apple Silicon. Prefer a file? <a data-file href="#">Download the .dmg</a>.</p>
         </div>
-
-        <div class="showcase">
-          <div class="gallery-tabs" role="tablist" aria-label="Workspace screenshots">
-            <button class="gallery-tab active" type="button" data-src="screenshots/hero-code-mode.png" data-alt="Olympus Coder Code Mode workspace with inline diffs and CodeMirror 6" data-caption="Code Mode — collapsible step timeline, inline diffs, and CodeMirror 6 side by side.">Code Workbench</button>
-            <button class="gallery-tab" type="button" data-src="screenshots/unified-panels-dark.png" data-alt="Unified dark panels across sidebar, chat, and workbench" data-caption="Unified Dark Mode — matching sidebar and workbench surfaces with clean hierarchy.">Unified Dark</button>
-            <button class="gallery-tab" type="button" data-src="screenshots/live-console.png" data-alt="Built-in multi-tab terminal and live preview workbench" data-caption="Built-in WebGL terminals, saved commands, Git panel, and 1-click error fixing.">Live Terminals</button>
-            <button class="gallery-tab" type="button" data-src="screenshots/annotate-editor.png" data-alt="Built-in image and video markup annotator" data-caption="Mark up screenshots &amp; video frames with arrows, pins, and coordinates before sending.">Mark Up</button>
-            <button class="gallery-tab" type="button" data-src="screenshots/voice-settings-whisper.png" data-alt="Local whisper.cpp voice transcription settings" data-caption="Local offline whisper.cpp dictation, system voice, or OpenRouter transcription.">Local Voice</button>
-            <button class="gallery-tab" type="button" data-src="screenshots/light-mode.png" data-alt="Olympus Coder in Light Mode" data-caption="Full light &amp; dark theme customization with density, font size, and syntax color controls.">Light Mode</button>
-          </div>
-          <div class="shot-frame">
-            <img id="showcase-img" src="screenshots/hero-code-mode.png" alt="Olympus Coder Code Mode workspace with inline diffs and CodeMirror 6" />
-            <p id="showcase-caption" class="shot-caption">Code Mode — collapsible step timeline, inline diffs, and CodeMirror 6 side by side.</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="block" id="features">
-      <div class="wrap">
-        <div class="sec-head reveal">
-          <span class="sec-kicker">Architecture &amp; Workbench</span>
-          <h2>Built for real multi-agent engineering</h2>
-          <p>No vendor memory silos, no hidden sub-agents, no switching between six terminal windows.</p>
-        </div>
-
-        <div class="bento">
-          <article class="bento-card span-7 reveal">
-            <div>
-              <h3>Switch agents mid-chat with one shared <code>~/.olympus</code> brain</h3>
-              <p>Investigate in Antigravity, implement in Claude Code, and ask Codex for a read-only second opinion in the same thread — every agent reads and updates the same project memory and session transcripts.</p>
-            </div>
-            <div class="handoff-stage" aria-hidden="true">
-              <div class="handoff-chain">
-                <span class="node-chip"><img class="agent-ico" src="logos/antigravity.svg" alt="" width="16" height="16" />Antigravity <small>Investigate</small></span>
-                <span class="flow-line"></span>
-                <span class="node-chip"><img class="agent-ico" src="logos/claudecode.svg" alt="" width="16" height="16" />Claude Code <small>Build</small></span>
-                <span class="flow-line"></span>
-                <span class="node-chip"><img class="agent-ico" src="logos/codex.svg" alt="" width="16" height="16" />Codex <small>Review</small></span>
-              </div>
-              <div class="brain-bar">
-                <span>~/.olympus/memory/</span>
-                <div class="brain-files">
-                  <span>MEMORY.md</span>
-                  <span>BUGS.md</span>
-                  <span>INSTRUCTIONS.md</span>
-                  <span>transcripts/</span>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <article class="bento-card span-5 reveal">
-            <div>
-              <h3>Visible parallel sub-agents</h3>
-              <p>Delegate independent slices to parallel sub-sessions watched live in the Tasks panel, with automatic quota-aware fallback and per-hunk Turn Review.</p>
-            </div>
-            <div class="task-stack" aria-hidden="true">
-              <div class="task-row">
-                <div class="task-top"><span>Backend API &amp; Auth</span><span class="task-status done">Verified</span></div>
-                <div class="task-bar"><div class="task-fill done"></div></div>
-              </div>
-              <div class="task-row">
-                <div class="task-top"><span>UI Components · Opus</span><span class="task-status">Running</span></div>
-                <div class="task-bar"><div class="task-fill" style="width:74%"></div></div>
-              </div>
-              <div class="task-row">
-                <div class="task-top"><span>E2E Regression Suite</span><span class="task-status">Testing</span></div>
-                <div class="task-bar"><div class="task-fill" style="width:48%"></div></div>
-              </div>
-            </div>
-          </article>
-
-          <article class="bento-card span-6 reveal">
-            <div>
-              <h3>Native ACP Elicitation, Rich Tools &amp; CodeMirror 6</h3>
-              <p>Interactive multi-question cards, syntax-highlighted diffs, line-accurate jumps, Git staging, isolated worktree chats, and shadow-git rollback checkpoints.</p>
-            </div>
-            <div class="bento-media">
-              <img src="screenshots/rich-tools-preview.png" alt="Rich tool outputs, MCP calls, and inline file previews" loading="lazy" />
-            </div>
-          </article>
-
-          <article class="bento-card span-6 reveal">
-            <div>
-              <h3>Local-first security &amp; zero telemetry</h3>
-              <p>Zero account wall, zero tracking SDKs. Secrets stay encrypted in OS Keychain, local <code>whisper.cpp</code> handles offline voice, and every tool carries explicit read-only / destructive hints.</p>
-            </div>
-            <div class="chip-cloud">
-              <span class="trust-chip"><i>✓</i> Zero Telemetry</span>
-              <span class="trust-chip"><i>✓</i> OS Keychain / 0600</span>
-              <span class="trust-chip"><i>✓</i> scrypt App Lock</span>
-              <span class="trust-chip"><i>✓</i> Local whisper.cpp</span>
-              <span class="trust-chip"><i>✓</i> Shadow-Git Rollback</span>
-              <span class="trust-chip"><i>✓</i> M8ven Verified Publisher</span>
-              <span class="trust-chip"><i>✓</i> Apache-2.0 Open Source</span>
-            </div>
-            <div class="bento-media">
-              <img src="screenshots/elicitation-card.png" alt="Native ACP elicitation card in Olympus Coder" loading="lazy" />
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="block" id="agents">
-      <div class="wrap">
-        <div class="sec-head reveal">
-          <span class="sec-kicker">ACP Registry · 46+ Agents</span>
-          <h2>18 free-tier coding CLIs built in — plus Claude Code &amp; Ollama</h2>
-          <p>Install, detect on <code>PATH</code>, and authenticate directly inside Settings. Switch threads seamlessly when any provider's quota resets.</p>
-        </div>
-
-        <div class="marquee-wrap reveal" aria-hidden="true">
-          <div class="marquee-track" id="marquee-row-1"></div>
-          <div class="marquee-track reverse" id="marquee-row-2"></div>
-        </div>
-
-        <div class="filter-row reveal" role="tablist" aria-label="Filter coding agents">
-          <button class="filter-btn active" type="button" data-filter="all">All 20 Agents</button>
-          <button class="filter-btn" type="button" data-filter="builtin">Built-in First-Class</button>
-          <button class="filter-btn" type="button" data-filter="quota">High Free Quota</button>
-          <button class="filter-btn" type="button" data-filter="local">Local / Zero-Key</button>
-        </div>
-
-        <div class="agent-grid reveal" id="agent-grid"></div>
-        <p class="fine-print">Free allowances are governed by each upstream provider and may change over time.</p>
-      </div>
-    </section>
-
-    <section class="block" id="vps">
-      <div class="wrap vps-split">
-        <div class="reveal">
-          <span class="sec-kicker">Zero Electron · Zero SSH Tunneling</span>
-          <div class="sec-head" style="margin-bottom:18px;">
-            <h2>Headless Linux VPS server. Full IDE from your phone.</h2>
-            <p>Run Olympus Coder in pure Node.js on any remote Ubuntu/Debian VPS or headless Mac, scan the ASCII QR, and code from anywhere over an AES-256-GCM zero-knowledge relay.</p>
-          </div>
-
-          <div class="term-card">
-            <div class="term-head">
-              <div class="term-dots"><span></span><span></span><span></span></div>
-              <span>ubuntu@vps: ~/project</span>
-            </div>
-            <div class="term-body">
-              <div><span class="t-dim">$</span> <span class="t-acc">olympus-server serve --relay --project .</span></div>
-              <div class="t-ok">✓ Pure-Node ACP host ready (0 Electron, 0 X11)</div>
-              <div class="t-ok">✓ Cloudflare Relay online · AES-256-GCM E2EE</div>
-              <div class="t-dim">→ Pair code: <strong>849201</strong> · Scan QR on iPhone or Laptop</div>
-              <div class="t-dim">→ systemd unit: <code>--print-systemd</code></div>
-            </div>
-            <div class="e2ee-rail">
-              <span>Linux VPS</span>
-              <span class="flow-line"></span>
-              <span class="e2ee-pill">AES-256-GCM Ciphertext</span>
-              <span class="flow-line"></span>
-              <span>Phone / Browser</span>
-            </div>
-          </div>
-
-          <a class="btn" href="https://github.com/martianacademy/olympus-coder#headless-vps--cloud-server-control-from-phone-or-browser--zero-electron-zero-ssh" target="_blank" rel="noopener noreferrer">
-            Read VPS &amp; systemd guide →
+        <div class="badges reveal">
+          <a href="https://apps.microsoft.com/detail/9PJ33719DWDF" target="_blank" rel="noopener noreferrer">
+            <img src="badges/ms-store-light.svg" alt="Get it from Microsoft" width="161" height="44" loading="lazy" />
           </a>
-        </div>
-
-        <div class="phone-stage reveal">
-          <div class="phone-bezel">
-            <img id="phone-shot-img" src="screenshots/phone-chat.png" alt="Olympus Coder mobile responsive UI over E2EE relay" loading="lazy" />
-            <span class="phone-float"><span class="pulse-dot green"></span>E2EE Live</span>
-          </div>
-          <div class="phone-switch" role="tablist" aria-label="Phone views">
-            <button class="filter-btn active" type="button" data-phone-src="screenshots/phone-chat.png">Phone Chat</button>
-            <button class="filter-btn" type="button" data-phone-src="screenshots/phone-drawer.png">Sidebar &amp; Projects</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <section class="block">
-      <div class="wrap">
-        <div class="cta-banner reveal">
-          <h2>Ready to unify your coding agents?</h2>
-          <p>100% free, Apache-2.0 open source, and ready in 30 seconds on macOS, Windows, Linux, or a headless VPS.</p>
-          <div class="cta-row" style="margin-bottom:0;">
-            <a class="btn primary" data-download href="https://github.com/martianacademy/olympus-coder/releases/latest/download/Olympus.Coder-0.3.13-arm64.dmg">Download for macOS (v0.3.13)</a>
-            <a class="btn" href="https://github.com/martianacademy/olympus-coder" target="_blank" rel="noopener noreferrer">
-              <span class="star-icon" aria-hidden="true">★</span>
-              <span>Star on GitHub</span>
-              <span class="star-count" data-gh-stars>—</span>
-            </a>
-          </div>
+          <a href="https://www.producthunt.com/products/olympus-coder?utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-olympus-coder" target="_blank" rel="noopener noreferrer">
+            <img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1325960&amp;theme=dark&amp;t=1795331946472" alt="Olympus Coder on Product Hunt" width="200" height="43" loading="lazy" />
+          </a>
+          <a class="all" href="https://github.com/martianacademy/olympus-coder/releases/latest" target="_blank" rel="noopener noreferrer">All downloads →</a>
         </div>
       </div>
     </section>
   </main>
 
   <footer>
-    <div class="wrap foot-inner">
-      <div>© 2026 <a href="https://marsnext.in" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">MarsNext</a> (Martian Academy) · Apache-2.0 · Listed on <a href="https://agentclientprotocol.com" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">ACP Clients</a> &amp; <a href="https://m8ven.ai/mcp/martianacademy/olympus-coder" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">M8ven Trust Index</a></div>
-      <div class="foot-links">
-        <a href="https://github.com/martianacademy/olympus-coder" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/martianacademy/olympus-coder/releases/latest" target="_blank" rel="noopener noreferrer">Releases</a>
-        <a href="https://github.com/martianacademy/homebrew-tap" target="_blank" rel="noopener noreferrer">Homebrew Tap</a>
-        <a href="https://apps.microsoft.com/detail/9PJ33719DWDF" target="_blank" rel="noopener noreferrer">Microsoft Store</a>
-        <a href="https://github.com/martianacademy/olympus-coder/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy</a>
-        <a href="https://github.com/martianacademy/olympus-coder#code-signing-policy" target="_blank" rel="noopener noreferrer">Code signing policy</a>
-        <a href="https://github.com/martianacademy/olympus-coder/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a>
-        <a href="mailto:support@olympuscoder.com">support@olympuscoder.com</a>
+    <div class="wrap">
+      <p class="sign">Olympus Coder</p>
+      <div class="foot">
+        <span>© 2026 <a href="https://marsnext.in" target="_blank" rel="noopener noreferrer">MarsNext</a> · Apache-2.0</span>
+        <nav aria-label="Footer">
+          <a href="https://github.com/martianacademy/olympus-coder" target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="https://github.com/martianacademy/olympus-coder/releases/latest" target="_blank" rel="noopener noreferrer">Releases</a>
+          <a href="https://github.com/martianacademy/homebrew-tap" target="_blank" rel="noopener noreferrer">Homebrew tap</a>
+          <a href="https://apps.microsoft.com/detail/9PJ33719DWDF" target="_blank" rel="noopener noreferrer">Microsoft Store</a>
+          <a href="https://github.com/martianacademy/olympus-coder/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy</a>
+          <a href="https://github.com/martianacademy/olympus-coder#code-signing-policy" target="_blank" rel="noopener noreferrer">Code signing</a>
+          <a href="mailto:support@olympuscoder.com">support@olympuscoder.com</a>
+        </nav>
       </div>
     </div>
   </footer>
 
-  <script src="agents.js"></script>
-  <script src="site.js"></script>
+  <script src="main.js"></script>
 </body>
 </html>
