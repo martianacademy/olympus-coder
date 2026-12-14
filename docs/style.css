@@ -54,7 +54,7 @@ code { font-family: var(--mono); font-size: 0.86em; color: var(--text); backgrou
 /* Nav */
 .nav {
   position: sticky; top: 0; z-index: 50;
-  background: rgba(10, 10, 11, 0.72); backdrop-filter: saturate(140%) blur(14px); -webkit-backdrop-filter: saturate(140%) blur(14px);
+  background: rgba(10, 10, 11, 0.94);
   border-bottom: 1px solid transparent; transition: border-color .3s;
 }
 .nav.scrolled { border-bottom-color: var(--line); }
@@ -168,6 +168,8 @@ h1 {
   border-radius: 0 0 calc(var(--w) * 0.02) calc(var(--w) * 0.02) / 0 0 calc(var(--w) * 0.016) calc(var(--w) * 0.016);
 }
 .mac-lip span { position: absolute; top: 0; left: 50%; width: 13%; height: 42%; transform: translateX(-50%); background: #151618; border-radius: 0 0 8px 8px; }
+/* Each 3D plane keeps a fixed raster scale, so scrolling only re-composites instead of re-painting. */
+.lid-front, .lid-back, .mac-deck, .mac-lip, .ip-layers i, .ip-front { will-change: transform; }
 .mac-shadow {
   position: absolute; left: 8%; right: 8%; bottom: -4%; height: 60px; border-radius: 50%;
   background: radial-gradient(closest-side, rgba(0,0,0,0.85), transparent); filter: blur(8px);

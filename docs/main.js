@@ -118,7 +118,7 @@
   document.querySelectorAll('.ip-layers').forEach((box) => {
     const th = 22;
     let html = '';
-    for (let z = -th / 2; z < th / 2; z += 1.5) html += `<i style="--z:${z}px"></i>`;
+    for (let z = -th / 2; z < th / 2; z += 3) html += `<i style="--z:${z}px"></i>`;
     box.innerHTML = html;
   });
 
@@ -158,7 +158,7 @@
       els.forEach((el) => {
         const goal = target(el);
         let v = state.get(el);
-        v += (goal - v) * 0.16;
+        v += (goal - v) * 0.35;
         if (Math.abs(goal - v) < 0.0005) v = goal; else moving = true;
         state.set(el, v);
         el.style.setProperty(el === stage ? '--p' : '--t', v.toFixed(4));
